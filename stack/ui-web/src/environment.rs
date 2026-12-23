@@ -27,9 +27,7 @@ pub fn environment() -> Option<Environment> {
 /// Leaves `window` as it is outside a browser.
 pub fn report(window: &mut Window) {
     if let Some(now) = environment() {
-        window.resize(now.size);
-        window.color_scheme(now.color_scheme);
-        window.reduced_motion(now.reduced_motion);
+        window.report(now);
     }
 }
 

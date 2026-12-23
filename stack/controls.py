@@ -6810,7 +6810,7 @@ CONTROLS = [
      '"dark" => ColorScheme::Dark', '"dark" => ColorScheme::Light',
      ('the_app_knows_its_window_from_its_first_state', 'each_window_tells_its_own_app', 'a_report_that_is_not_a_windows_is_refused_and_changes_nothing', 'a_report_wakes_the_readers_of_what_changed')),
     ('ui-desktop', 'ui-desktop/src/environment.rs',
-     'window.reduced_motion(now.reduced_motion);', '',
+     'window.report(now);', 'window.report(Environment { reduced_motion: window.environment().reduced_motion, ..now });',
      'a_report_wakes_the_readers_of_what_changed'),
     ('ui-desktop', 'ui-desktop/src/lib.rs',
      '(width.max(1.0), height.max(1.0))', '(width, height)',

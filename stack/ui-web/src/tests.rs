@@ -458,23 +458,28 @@ fn the_windows_size_and_preferences_are_there_before_the_app_starts_and_go_with_
     );
     assert!(start::<Counter>(0) > 0);
     // The first report fills the window and wakes its readers.
+    window.read_size(0);
     report(&mut window);
-    assert_eq!(window.peek_size(), Size { width: 800.0, height: 600.0 });
+    assert_eq!(window.take_woken(), [0]);
+    assert_eq!(window.read_size(0), Size { width: 800.0, height: 600.0 });
     assert_eq!(window.environment().color_scheme, ColorScheme::Light);
 
-    // A watched query is re-evaluated, and only a changed result wakes.
     let narrow = window.watch(Query::all([Condition::MaxWidth(500.0)]));
-    assert_eq!(window.peek_query(narrow), Some(false));
-    window.read_query(narrow, 1);
+    let narrow_light = window.watch(Query::all([Condition::MaxWidth(500.0), Condition::ColorScheme(ColorScheme::Light)]));
+    assert_eq!(window.read_query(narrow, 1), Some(false));
+    assert_eq!(window.read_query(narrow_light, 2), Some(false));
     environment::hand_over(800.0, 600.0, 0, 0);
     report(&mut window);
     assert!(window.take_woken().is_empty(), "the same values again wake no one");
     environment::hand_over(320.0, 600.0, 1, 1);
     report(&mut window);
-    assert_eq!(window.take_woken(), [1]);
+    assert_eq!(window.take_woken(), [0, 1]);
     assert_eq!(window.peek_query(narrow), Some(true));
-    assert_eq!(window.environment().color_scheme, ColorScheme::Dark);
-    assert!(window.environment().reduced_motion);
+    assert_eq!(window.peek_query(narrow_light), Some(false));
+    let last = window.environment();
+    assert_eq!(last.size, Size { width: 320.0, height: 600.0 });
+    assert_eq!(last.color_scheme, ColorScheme::Dark);
+    assert!(last.reduced_motion);
 
     // What the host sends is refused unless every word is a real value.
     for (width, height, dark, motion) in [
@@ -486,11 +491,7 @@ fn the_windows_size_and_preferences_are_there_before_the_app_starts_and_go_with_
         (800.0, 600.0, 0, 2),
     ] {
         environment::hand_over(width, height, dark, motion);
-        assert_eq!(
-            environment().map(|now| now.size),
-            Some(Size { width: 320.0, height: 600.0 }),
-            "refused: {width} {height} {dark} {motion}"
-        );
+        assert_eq!(environment(), Some(last), "refused: {width} {height} {dark} {motion}");
     }
     ui_stop();
     assert_eq!(environment(), None, "the next app starts clean");

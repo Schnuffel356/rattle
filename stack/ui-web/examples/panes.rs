@@ -1,16 +1,16 @@
 //! An app that is laid out by its window's size and the user's preferences.
 //!
-//! The first state reports what the browser knows, so the first frame is
-//! already right. Each `window-change` reports again, and only the signals
-//! whose value changed are woken. The browser test (stack/ui-web/tests.js)
-//! runs it with sizes and preferences of its own.
+//! A fresh app starts with the browser's window. A hydrated app restores
+//! the server's size first, then takes the browser's values on `window-change`.
 
+use json::Value;
 use ui::element::{Element, Node};
 use ui_state::events::{Control, Event};
 use ui_state::observe::Size;
 use ui_state::runtime::{App, Outbox};
 use ui_state::signals::{Reader, Signal};
 use ui_state::window::{ColorScheme, Condition, Query, Window};
+use ui_web::hydration::{self, Hydrate};
 use ui_web::{environment, report};
 
 /// Whoever reads the query below.
@@ -25,9 +25,7 @@ struct State {
     turns: u32,
 }
 
-fn first() -> State {
-    let mut window = Window::new(Size { width: 0.0, height: 0.0 });
-    report(&mut window);
+fn first(mut window: Window) -> State {
     let narrow = window.watch(Query::all([Condition::MaxWidth(500.0)]));
     window.read_query(narrow, LAYOUT);
     State { window, narrow, turns: 0 }
@@ -68,9 +66,36 @@ impl App for Panes {
     }
 }
 
+impl Hydrate for Panes {
+    fn save(state: &State) -> Value {
+        let size = state.window.peek_size();
+        Value::Array(vec![Value::Number(size.width), Value::Number(size.height)])
+    }
+
+    fn restore(data: &Value) -> Option<State> {
+        let Value::Array(size) = data else { return None };
+        let [Value::Number(width), Value::Number(height)] = size.as_slice() else { return None };
+        (*width >= 0.0 && *height >= 0.0).then(|| first(Window::new(Size { width: *width, height: *height })))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn main() {
+    let state = first(Window::new(Size { width: 400.0, height: 600.0 }));
+    print!("{}", hydration::render::<Panes>(&state));
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn ui_hydrate() -> usize {
+    hydration::resume::<Panes>()
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn ui_start() -> usize {
-    ui_web::start::<Panes>(first())
+    let mut window = Window::new(Size { width: 0.0, height: 0.0 });
+    report(&mut window);
+    ui_web::start::<Panes>(first(window))
 }
 
 /// Whether the host has told the app anything yet, for a page that starts

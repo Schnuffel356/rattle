@@ -78,9 +78,13 @@ def run(directory):
     languages = directory / "languages.wasm"
     build(HERE / "examples/languages.rs", languages)
     languages_wasm = base64.b64encode(languages.read_bytes()).decode()
-    panes = directory / "panes.wasm"
-    build(HERE / "examples/panes.rs", panes)
-    panes_wasm = base64.b64encode(panes.read_bytes()).decode()
+    panes = HERE / "examples/panes.rs"
+    panes_server = directory / "panes-server"
+    build(panes, panes_server, native=True)
+    markup += subprocess.check_output([panes_server], text=True, encoding="utf-8")
+    panes_client = directory / "panes.wasm"
+    build(panes, panes_client)
+    panes_wasm = base64.b64encode(panes_client.read_bytes()).decode()
     # element.js imports ui.js, which the page inlines just above it.
     element = "\n".join(line for line in (HERE / "element.js").read_text(encoding="utf-8").splitlines()
                          if not line.startswith("import "))
@@ -102,7 +106,7 @@ try {{
     svg_integration_points_and_html_attributes(host);
     rendering_cannot_trigger_another_dispatch(host);
     const client = Uint8Array.from(atob("{snapshot}"), c => c.charCodeAt(0));
-    const [plain, joined] = document.querySelectorAll("[data-ui-state]");
+    const [plain, joined, panesHost] = document.querySelectorAll("[data-ui-state]");
     const wasm = new WebAssembly.Module(client);
     hydrate_and_click(plain, wasm);
     hydrate_joined_text(joined, wasm);
@@ -124,7 +128,7 @@ try {{
     const languages = Uint8Array.from(atob("{languages_wasm}"), c => c.charCodeAt(0));
     the_app_speaks_the_browsers_languages(new WebAssembly.Module(languages));
     const panes = Uint8Array.from(atob("{panes_wasm}"), c => c.charCodeAt(0));
-    the_app_follows_the_window_and_the_users_preferences(new WebAssembly.Module(panes));
+    the_app_follows_the_window_and_the_users_preferences(panesHost, new WebAssembly.Module(panes));
     document.body.textContent = "passed";
 }} catch (error) {{
     document.body.textContent = error.stack;

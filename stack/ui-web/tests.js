@@ -333,6 +333,8 @@ function initial_edits_follow_input_rules() {
     const memory = new WebAssembly.Memory({initial: 1});
     const bytes = new Uint8Array(memory.buffer);
     const values = [];
+    let notified = false;
+    root.addEventListener("window-change", () => { notified = true; });
     let length;
     const stop = mount(host, {
         memory,
@@ -346,6 +348,7 @@ function initial_edits_follow_input_rules() {
         },
         ui_stop() {},
     }, {hydrate: editedFields});
+    check(!notified, "no window-change for an adapter without ui_environment");
     check(values.join("|") === "|tea|my draft" && fields[0].value === "my draft", "pending draft");
     check(fields.slice(1).every(field => field.value === ""), "no draft after rebinding");
     stop();
@@ -417,10 +420,13 @@ function controlled_profile(host, wasm) {
         region.selectedIndex = region.length - 1;
         notes.value = "Draft";
         check(editedFields(host).length === 5, "one edit per early control");
+        let notesAtChange;
+        page.addEventListener("window-change", () => { notesAtChange = page.elements.notes.defaultValue; });
         stop = mount(host, client, {hydrate, report() {}});
         const kept = change === "same" || change === "moved";
         const expected = ["Early", true, kept ? "team" : "personal", kept ? "us" : "eu",
                           change === "same" ? "Draft" : ""];
+        check(notesAtChange === expected[4], "window-change follows replay of the last field: " + change);
         check(submit(page) === expected.join(" | "), "early edits: " + change);
         stop();
     }
@@ -912,15 +918,10 @@ function the_app_speaks_the_browsers_languages(wasm) {
     }
 }
 
-// The window's size and the user's preferences reach the app before its
-// first frame, and only a real change reaches it again. `window` stands in
-// for the browser's window, and a change is dispatched as the browser does.
-function the_app_follows_the_window_and_the_users_preferences(wasm) {
-    const host = document.createElement("section");
-    document.body.append(host);
+function the_app_follows_the_window_and_the_users_preferences(host, wasm) {
     const shown = () => host.textContent;
     const dark = "(prefers-color-scheme: dark)", calm = "(prefers-reduced-motion: reduce)";
-    const matches = new Map([[dark, false], [calm, false]]);
+    const matches = new Map([[dark, true], [calm, true]]);
     const matchMedia = window.matchMedia;
     const size = ["innerWidth", "innerHeight"].map(name => [name, Object.getOwnPropertyDescriptor(window, name)]);
     const setSize = (width, height) => {
@@ -928,20 +929,38 @@ function the_app_follows_the_window_and_the_users_preferences(wasm) {
         Object.defineProperty(window, "innerHeight", {value: height, configurable: true});
     };
     setSize(800, 600);
-    const heard = [], boxes = new Map();
+    const boxes = new Map();
     window.matchMedia = query => {
         const box = new EventTarget();
         Object.defineProperty(box, "matches", {get: () => matches.get(query) ?? false});
-        const add = box.addEventListener.bind(box), remove = box.removeEventListener.bind(box);
-        box.addEventListener = (type, listen) => { heard.push(query + " " + type); add(type, listen); };
-        box.removeEventListener = (type, listen) => { heard.splice(heard.indexOf(query + " " + type), 1); remove(type, listen); };
         boxes.set(query, box);
         return box;
     };
     const change = query => boxes.get(query).dispatchEvent(new Event("change"));
+    const instance = new WebAssembly.Instance(wasm).exports;
+    let reports = 0, changes = 0;
+    const app = {...instance, ui_environment(...values) {
+        reports++;
+        instance.ui_environment(...values);
+    }};
+    host.addEventListener("window-change", () => changes++, true);
     try {
-        const stop = mount(host, new WebAssembly.Instance(wasm).exports);
+        const text = host.querySelector("output").firstChild;
+        check(shown() === "400 by 600, narrow, turned 0, light, moving", "the server layout: " + shown());
+        const detach = mount(host, app, {hydrate, report: (_, why) => { throw new Error(why); }});
+        check(shown() === "800 by 600, wide, turned 1, dark, still", "the hydrated layout: " + shown());
+        check(host.querySelector("output").firstChild === text, "hydration updated the server's text node in place");
+        check(reports === 1 && changes === 1, "one report and one notification on hydration");
+        window.dispatchEvent(new Event("resize"));
+        check(reports === 1 && changes === 1, "no duplicate after hydration");
+        detach();
+
+        matches.set(dark, false);
+        matches.set(calm, false);
+        reports = changes = 0;
+        const stop = mount(host, app);
         check(shown() === "800 by 600, wide, turned 0, light, moving", "the first frame: " + shown());
+        check(reports === 1 && changes === 0, "a fresh app needs no notification");
 
         // A resize moves the size, and the query only when it changes.
         setSize(400, 600);
@@ -949,6 +968,7 @@ function the_app_follows_the_window_and_the_users_preferences(wasm) {
         check(shown() === "400 by 600, narrow, turned 1, light, moving", "a resize: " + shown());
         window.dispatchEvent(new Event("resize"));
         check(shown() === "400 by 600, narrow, turned 1, light, moving", "the same values again change nothing");
+        check(reports === 2 && changes === 1, "the repeated resize sent neither a report nor an event");
 
         // A preference change arrives as a change of its media query.
         matches.set(dark, true);
@@ -963,12 +983,18 @@ function the_app_follows_the_window_and_the_users_preferences(wasm) {
         window.dispatchEvent(new Event("resize"));
         check(shown() === "900 by 700, wide, turned 2, dark, still", "wide again: " + shown());
 
-        const element = host.firstElementChild;
+        const beforeStop = reports;
         stop();
         check(host.childNodes.length === 0, "a stopped app is gone");
-        check(!heard.some(query => query.startsWith(dark)), "the stopped app listens for no preference");
+        setSize(300, 500);
         window.dispatchEvent(new Event("resize"));
-        check(!element.isConnected, "a stopped app hears nothing");
+        check(reports === beforeStop, "a stopped app hears no resize");
+        for (const query of [dark, calm]) {
+            matches.set(query, false);
+            change(query);
+            check(reports === beforeStop, "a stopped app hears no change to " + query);
+        }
+        check(!app.ui_has_environment(), "the stopped instance has no environment");
     } finally {
         window.matchMedia = matchMedia;
         for (const [name, descriptor] of size) {

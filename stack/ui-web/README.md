@@ -179,12 +179,16 @@ ui_web::report(&mut window);
 let narrow = window.watch(Query::all([Condition::MaxWidth(500.0)]));
 ```
 
-When the window is resized or a preference changes, the root element gets a
-`window-change` event: listen with `data-on-window-change`, call
-`ui_web::report(&mut window)`, then read each signal that was woken. Nothing
-is sent twice for the same values. A page that starts from server HTML
-should report them after hydration too. Outside a browser, `environment()` is
-`None` and `report` changes nothing.
+Listen for `window-change` on the root element with `data-on-window-change`.
+Call `ui_web::report(&mut window)` in the handler, then read each signal
+that woke up. The host sends the event only when the size or a preference
+changes, except for one event at the end of hydration.
+
+For [server HTML](#start-from-server-html), restore the server's layout
+first. After `mount` registers the listeners and replays early edits, it
+sends `window-change` once. [The panes example](examples/panes.rs) uses
+that event to update the layout in place without waiting for a resize.
+Outside a browser, `environment()` is `None` and `report` changes nothing.
 
 `report` fills `ui_state::window::Window` only. A test that hands the host
 fake values controls `defaultView.innerWidth` and `innerHeight` and the
@@ -342,7 +346,7 @@ earlier handler.
 If one handler suggests a default for a later field, a pending edit in that
 field takes priority. If a patch changes a pending field's identity or
 input handler, the host discards the old edit before rebinding the node.
-The host sends no synthetic DOM events. Passwords and other input types are excluded.
+The host sends no synthetic DOM input events. Passwords and other input types are excluded.
 
 An element with a different id is replaced. The same goes
 for a field whose name, form owner attribute or input type changed. This
