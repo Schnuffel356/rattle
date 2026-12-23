@@ -266,7 +266,8 @@ fn a_report_wakes_the_readers_of_what_changed() {
     assert_eq!(window.take_woken(), [0, 1], "the larger window never asked for reduced motion");
 }
 
-/// Tests run off the main thread, so this opens nothing on any system.
+/// Tests run off the main thread, so this opens nothing. On Windows it would: there any thread can have windows.
+#[cfg(not(windows))]
 #[test]
 fn a_window_that_cannot_open_is_an_error() {
     let opened = std::thread::spawn(|| run::<Counter>(&Config::new("Counter"), || 0)).join().unwrap();
