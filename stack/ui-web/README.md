@@ -166,6 +166,30 @@ When the user changes the list while the app runs, its root element gets a
 from server HTML should keep the locale the server chose, in its snapshot,
 so that both render the same text. The list is empty outside a browser.
 
+## The window's size and the user's preferences
+
+`ui_web::environment()` gives the window's size in CSS pixels, its color
+scheme and the reduced-motion preference, as `ui_desktop::environment()` does
+for a native window. The host hands them over before `ui_start` or
+`ui_hydrate`, so pass them to the app's `Window` in its first state:
+
+```rust
+let mut window = Window::new(Size { width: 0.0, height: 0.0 });
+ui_web::report(&mut window);
+let narrow = window.watch(Query::all([Condition::MaxWidth(500.0)]));
+```
+
+When the window is resized or a preference changes, the root element gets a
+`window-change` event: listen with `data-on-window-change`, call
+`ui_web::report(&mut window)`, then read each signal that was woken. Nothing
+is sent twice for the same values. A page that starts from server HTML
+should report them after hydration too. Outside a browser, `environment()` is
+`None` and `report` changes nothing.
+
+`report` fills `ui_state::window::Window` only. A test that hands the host
+fake values controls `defaultView.innerWidth` and `innerHeight` and the
+`matchMedia` results.
+
 ## Run JavaScript and talk to it
 
 A handler runs a snippet of JavaScript with

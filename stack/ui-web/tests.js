@@ -911,3 +911,70 @@ function the_app_speaks_the_browsers_languages(wasm) {
         host.remove();
     }
 }
+
+// The window's size and the user's preferences reach the app before its
+// first frame, and only a real change reaches it again. `window` stands in
+// for the browser's window, and a change is dispatched as the browser does.
+function the_app_follows_the_window_and_the_users_preferences(wasm) {
+    const host = document.createElement("section");
+    document.body.append(host);
+    const shown = () => host.textContent;
+    const dark = "(prefers-color-scheme: dark)", calm = "(prefers-reduced-motion: reduce)";
+    const matches = new Map([[dark, false], [calm, false]]);
+    const matchMedia = window.matchMedia;
+    const size = ["innerWidth", "innerHeight"].map(name => [name, Object.getOwnPropertyDescriptor(window, name)]);
+    const setSize = (width, height) => {
+        Object.defineProperty(window, "innerWidth", {value: width, configurable: true});
+        Object.defineProperty(window, "innerHeight", {value: height, configurable: true});
+    };
+    setSize(800, 600);
+    const heard = [], boxes = new Map();
+    window.matchMedia = query => {
+        const box = new EventTarget();
+        Object.defineProperty(box, "matches", {get: () => matches.get(query) ?? false});
+        const add = box.addEventListener.bind(box), remove = box.removeEventListener.bind(box);
+        box.addEventListener = (type, listen) => { heard.push(query + " " + type); add(type, listen); };
+        box.removeEventListener = (type, listen) => { heard.splice(heard.indexOf(query + " " + type), 1); remove(type, listen); };
+        boxes.set(query, box);
+        return box;
+    };
+    const change = query => boxes.get(query).dispatchEvent(new Event("change"));
+    try {
+        const stop = mount(host, new WebAssembly.Instance(wasm).exports);
+        check(shown() === "800 by 600, wide, turned 0, light, moving", "the first frame: " + shown());
+
+        // A resize moves the size, and the query only when it changes.
+        setSize(400, 600);
+        window.dispatchEvent(new Event("resize"));
+        check(shown() === "400 by 600, narrow, turned 1, light, moving", "a resize: " + shown());
+        window.dispatchEvent(new Event("resize"));
+        check(shown() === "400 by 600, narrow, turned 1, light, moving", "the same values again change nothing");
+
+        // A preference change arrives as a change of its media query.
+        matches.set(dark, true);
+        change(dark);
+        check(shown() === "400 by 600, narrow, turned 1, dark, moving", "dark: " + shown());
+        matches.set(calm, true);
+        change(calm);
+        check(shown() === "400 by 600, narrow, turned 1, dark, still", "still: " + shown());
+
+        // Back to wide wakes the query again.
+        setSize(900, 700);
+        window.dispatchEvent(new Event("resize"));
+        check(shown() === "900 by 700, wide, turned 2, dark, still", "wide again: " + shown());
+
+        const element = host.firstElementChild;
+        stop();
+        check(host.childNodes.length === 0, "a stopped app is gone");
+        check(!heard.some(query => query.startsWith(dark)), "the stopped app listens for no preference");
+        window.dispatchEvent(new Event("resize"));
+        check(!element.isConnected, "a stopped app hears nothing");
+    } finally {
+        window.matchMedia = matchMedia;
+        for (const [name, descriptor] of size) {
+            if (descriptor) Object.defineProperty(window, name, descriptor);
+            else delete window[name];
+        }
+        host.remove();
+    }
+}

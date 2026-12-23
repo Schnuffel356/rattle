@@ -437,6 +437,66 @@ fn the_browsers_languages_are_there_before_the_app_starts_and_go_with_it() {
 }
 
 #[test]
+fn the_windows_size_and_preferences_are_there_before_the_app_starts_and_go_with_it() {
+    use ui_state::observe::Size;
+    use ui_state::window::{ColorScheme, Condition, Query, Window};
+
+    environment::clear();
+    assert_eq!(environment(), None, "nothing outside a browser");
+    let mut window = Window::new(Size { width: 0.0, height: 0.0 });
+    report(&mut window);
+    assert_eq!(window.environment().size, Size { width: 0.0, height: 0.0 }, "no report leaves it as it is");
+
+    environment::hand_over(800.0, 600.0, 0, 0);
+    assert_eq!(
+        environment(),
+        Some(ui_state::window::Environment {
+            size: Size { width: 800.0, height: 600.0 },
+            color_scheme: ColorScheme::Light,
+            reduced_motion: false,
+        })
+    );
+    assert!(start::<Counter>(0) > 0);
+    // The first report fills the window and wakes its readers.
+    report(&mut window);
+    assert_eq!(window.peek_size(), Size { width: 800.0, height: 600.0 });
+    assert_eq!(window.environment().color_scheme, ColorScheme::Light);
+
+    // A watched query is re-evaluated, and only a changed result wakes.
+    let narrow = window.watch(Query::all([Condition::MaxWidth(500.0)]));
+    assert_eq!(window.peek_query(narrow), Some(false));
+    window.read_query(narrow, 1);
+    environment::hand_over(800.0, 600.0, 0, 0);
+    report(&mut window);
+    assert!(window.take_woken().is_empty(), "the same values again wake no one");
+    environment::hand_over(320.0, 600.0, 1, 1);
+    report(&mut window);
+    assert_eq!(window.take_woken(), [1]);
+    assert_eq!(window.peek_query(narrow), Some(true));
+    assert_eq!(window.environment().color_scheme, ColorScheme::Dark);
+    assert!(window.environment().reduced_motion);
+
+    // What the host sends is refused unless every word is a real value.
+    for (width, height, dark, motion) in [
+        (f64::NAN, 600.0, 0, 0),
+        (800.0, f64::INFINITY, 0, 0),
+        (-1.0, 600.0, 0, 0),
+        (800.0, -1.0, 0, 0),
+        (800.0, 600.0, 2, 0),
+        (800.0, 600.0, 0, 2),
+    ] {
+        environment::hand_over(width, height, dark, motion);
+        assert_eq!(
+            environment().map(|now| now.size),
+            Some(Size { width: 320.0, height: 600.0 }),
+            "refused: {width} {height} {dark} {motion}"
+        );
+    }
+    ui_stop();
+    assert_eq!(environment(), None, "the next app starts clean");
+}
+
+#[test]
 fn the_host_script_is_the_text_that_a_server_can_send() {
     assert!(UI.contains("export function mount(host, app,"));
     assert!(UI.contains("export {apply, build, childSpace, inputValue, syncField};"));

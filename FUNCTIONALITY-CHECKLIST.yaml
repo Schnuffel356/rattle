@@ -2537,7 +2537,7 @@ rows:
     rust: "Rust UI libraries: window-size and media-query hooks"
     openrattle: "No"
     issue: 882
-    reason: "Part done, macOS desktop only: stack/ui-desktop feeds the window's size, dark or light and reduced motion to stack/ui-state's signals. In a browser, on Windows and on Linux nothing does yet."
+    reason: "Part done: stack/ui-desktop feeds the window's size, dark or light and reduced motion to stack/ui-state's signals on macOS, and stack/ui-web does the same in a browser. On Windows and on Linux nothing does yet."
   - id: ui-translations
     area: frontend
     feature: "Translations for apps in several languages"

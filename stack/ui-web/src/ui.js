@@ -344,6 +344,24 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         host.firstElementChild?.dispatchEvent(new CustomEvent("languagechange", {detail: navigator.languages}));
     }
 
+    // The window's size and the user's preferences, for `environment()`.
+    // They go before the app starts, and again when one changes, so the app
+    // reads them all at once. Only a changed value is sent.
+    const dark = view?.matchMedia?.("(prefers-color-scheme: dark)");
+    const calm = view?.matchMedia?.("(prefers-reduced-motion: reduce)");
+    let told = "";
+    function tellEnvironment() {
+        const now = [view?.innerWidth ?? 0, view?.innerHeight ?? 0, dark?.matches ? 1 : 0, calm?.matches ? 1 : 0];
+        const key = now.join(" ");
+        if (key === told) return false;
+        told = key;
+        app.ui_environment?.(...now);
+        return true;
+    }
+    function environmentChanged() {
+        if (tellEnvironment()) host.firstElementChild?.dispatchEvent(new CustomEvent("window-change", {detail: {}}));
+    }
+
     // An attribute callback can fire before later moves in the same
     // frame. Only dispatch against the completed tree.
     let applying = false;
@@ -567,6 +585,8 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         clearTimeout(wake);
         listening.clear();
         view?.removeEventListener("languagechange", languagesChanged);
+        view?.removeEventListener("resize", environmentChanged);
+        for (const preference of [dark, calm]) preference?.removeEventListener?.("change", environmentChanged);
         release(host);
         app.ui_stop();
         host.replaceChildren(saved);
@@ -575,6 +595,7 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
     try {
         // An app that gets its frames from another program has no such export.
         if (app.ui_languages) sendLanguages();
+        tellEnvironment();
         const first = hydrate ? null : frame(app.ui_start());
         const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
         if (!hydrate) release(host);
@@ -592,6 +613,10 @@ export function mount(host, app, {hydrate, report, emit, log} = {}) {
         if (root) host.replaceChildren(root);
         for (const type of events) host.addEventListener(type, handle);
         if (app.ui_languages) view?.addEventListener("languagechange", languagesChanged);
+        if (app.ui_environment) {
+            view?.addEventListener("resize", environmentChanged);
+            for (const preference of [dark, calm]) preference?.addEventListener?.("change", environmentChanged);
+        }
         drain();
         if (first) listen(customNames(first, new Set()));
         else for (const node of host.querySelectorAll("*")) {
