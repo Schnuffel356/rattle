@@ -369,6 +369,7 @@ fn malformed_snapshots_do_not_start_an_app() {
     }
 }
 
+mod environment;
 #[cfg(not(target_arch = "wasm32"))]
 mod frames;
 mod geo;
@@ -439,67 +440,6 @@ fn the_browsers_languages_are_there_before_the_app_starts_and_go_with_it() {
         languages::hand_over(nothing);
         assert_eq!(languages(), Vec::<String>::new());
     }
-}
-
-#[test]
-fn the_windows_size_and_preferences_are_there_before_the_app_starts_and_go_with_it() {
-    use ui_state::observe::Size;
-    use ui_state::window::{ColorScheme, Condition, Query, Window};
-
-    environment::clear();
-    assert_eq!(environment(), None, "nothing outside a browser");
-    let mut window = Window::new(Size { width: 0.0, height: 0.0 });
-    report(&mut window);
-    assert_eq!(window.environment().size, Size { width: 0.0, height: 0.0 }, "no report leaves it as it is");
-
-    environment::hand_over(800.0, 600.0, 0, 0);
-    assert_eq!(
-        environment(),
-        Some(ui_state::window::Environment {
-            size: Size { width: 800.0, height: 600.0 },
-            color_scheme: ColorScheme::Light,
-            reduced_motion: false,
-        })
-    );
-    assert!(start::<Counter>(0) > 0);
-    // The first report fills the window and wakes its readers.
-    window.read_size(0);
-    report(&mut window);
-    assert_eq!(window.take_woken(), [0]);
-    assert_eq!(window.read_size(0), Size { width: 800.0, height: 600.0 });
-    assert_eq!(window.environment().color_scheme, ColorScheme::Light);
-
-    let narrow = window.watch(Query::all([Condition::MaxWidth(500.0)]));
-    let narrow_light = window.watch(Query::all([Condition::MaxWidth(500.0), Condition::ColorScheme(ColorScheme::Light)]));
-    assert_eq!(window.read_query(narrow, 1), Some(false));
-    assert_eq!(window.read_query(narrow_light, 2), Some(false));
-    environment::hand_over(800.0, 600.0, 0, 0);
-    report(&mut window);
-    assert!(window.take_woken().is_empty(), "the same values again wake no one");
-    environment::hand_over(320.0, 600.0, 1, 1);
-    report(&mut window);
-    assert_eq!(window.take_woken(), [0, 1]);
-    assert_eq!(window.peek_query(narrow), Some(true));
-    assert_eq!(window.peek_query(narrow_light), Some(false));
-    let last = window.environment();
-    assert_eq!(last.size, Size { width: 320.0, height: 600.0 });
-    assert_eq!(last.color_scheme, ColorScheme::Dark);
-    assert!(last.reduced_motion);
-
-    // What the host sends is refused unless every word is a real value.
-    for (width, height, dark, motion) in [
-        (f64::NAN, 600.0, 0, 0),
-        (800.0, f64::INFINITY, 0, 0),
-        (-1.0, 600.0, 0, 0),
-        (800.0, -1.0, 0, 0),
-        (800.0, 600.0, 2, 0),
-        (800.0, 600.0, 0, 2),
-    ] {
-        environment::hand_over(width, height, dark, motion);
-        assert_eq!(environment(), Some(last), "refused: {width} {height} {dark} {motion}");
-    }
-    ui_stop();
-    assert_eq!(environment(), None, "the next app starts clean");
 }
 
 #[test]

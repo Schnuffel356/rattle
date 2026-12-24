@@ -100,6 +100,7 @@ python3 -B stack/ui-web/test_lazy.py
 python3 -B stack/ui-web/test_work.py
 python3 -B stack/ui-web/test_motion.py
 python3 -B stack/ui-web/test_print.py
+python3 -B stack/ui-web/test_theme.py
 ```
 
 The [native tests](src/tests.rs) check both frame shapes, dispatch and teardown.
@@ -169,33 +170,44 @@ When the user changes the list while the app runs, its root element gets a
 from server HTML should keep the locale the server chose, in its snapshot,
 so that both render the same text. The list is empty outside a browser.
 
-## The window's size and the user's preferences
+## Follow the window's size, dark mode and less motion
 
 `ui_web::environment()` gives the window's size in CSS pixels, its color
-scheme and the reduced-motion preference, as `ui_desktop::environment()` does
-for a native window. The host hands them over before `ui_start` or
-`ui_hydrate`, so pass them to the app's `Window` in its first state:
+scheme and whether the user asked for less motion, as
+`ui_desktop::environment()` does for a native window. `ui_web::report` passes
+them to a `ui_state::window::Window` ([`ui-state`](../ui-state/README.md)),
+which wakes only the readers of what changed:
 
 ```rust
-let mut window = Window::new(Size { width: 0.0, height: 0.0 });
-ui_web::report(&mut window);
-let narrow = window.watch(Query::all([Condition::MaxWidth(500.0)]));
+fn first() -> State {
+    let mut window = Window::new(Size { width: 0.0, height: 0.0 });
+    ui_web::report(&mut window); // the first frame is already right
+    let dark = window.watch(Query::all([Condition::ColorScheme(ColorScheme::Dark)]));
+    window.read_query(dark, 1);
+    State { window, dark }
+}
+// in `view`, on the app's root element: data-on-window-change="changed"
+// in `on_event`:
+"changed" => ui_web::report(&mut state.window),
 ```
 
-Listen for `window-change` on the root element with `data-on-window-change`.
-Call `ui_web::report(&mut window)` in the handler, then read each signal
-that woke up. The host sends the event only when the size or a preference
-changes, except for one event at the end of hydration.
+The host hands the three over together before `ui_start` or `ui_hydrate`, so
+the first frame already follows them, and again when one of them changes. Then
+the root element gets a `window-change` event: listen with
+`data-on-window-change`, report again and read again each query whose reader
+woke. A woken reader is not subscribed until it reads again. A query sees the
+new size and the new preferences at once, never one with the old value of the
+other. [The theme example](examples/theme.rs) follows all three, and
+`test_theme.py` changes them in Chrome or Chromium while it runs.
 
-For [server HTML](#start-from-server-html), restore the server's layout
-first. After `mount` registers the listeners and replays early edits, it
-sends `window-change` once. [The panes example](examples/panes.rs) uses
-that event to update the layout in place without waiting for a resize.
-Outside a browser, `environment()` is `None` and `report` changes nothing.
+For [server HTML](#start-from-server-html), restore the server's layout first:
+the server cannot know the window. After `mount` has added its listeners and
+replayed early edits, it sends one `window-change`, and the app reports the
+browser's values. [The panes example](examples/panes.rs) corrects its layout
+in place this way, without waiting for a resize.
 
-`report` fills `ui_state::window::Window` only. A test that hands the host
-fake values controls `defaultView.innerWidth` and `innerHeight` and the
-`matchMedia` results.
+`environment()` is `None` outside a browser, and `report` then changes
+nothing.
 
 ## Run JavaScript and talk to it
 
