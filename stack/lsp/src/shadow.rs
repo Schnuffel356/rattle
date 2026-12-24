@@ -68,8 +68,7 @@ fn fill(real: &Path, copy: &Path, texts: &HashMap<PathBuf, String>) -> io::Resul
     for entry in fs::read_dir(real)? {
         let entry = entry?;
         let (path, to) = (entry.path(), copy.join(entry.file_name()));
-        let is_real_dir = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_dir());
-        if below(&path) && is_real_dir {
+        if below(&path) && path.is_dir() {
             fill(&path, &to, texts)?;
         } else {
             link(&path, &to)?;

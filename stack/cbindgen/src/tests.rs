@@ -405,6 +405,8 @@ fn deep_nesting_ends() {
     }
     let _ = header_of(&[("src/lib.rs", &format!("use {};", deep("{", "}")))]);
     let _ = header_of(&[("src/lib.rs", &deep("mod a {", "}").replace("u8", ""))]);
+    let deep_attr = format!("#[{}no_mangle{}] extern \"C\" fn f() {{}}", "cfg_attr(all(), ".repeat(70), ")".repeat(70));
+    assert!(crate::parse::read(&deep_attr).is_err());
 }
 
 #[test]
