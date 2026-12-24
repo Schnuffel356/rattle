@@ -266,3 +266,12 @@ fn webview_origin_and_content_type_guards() {
         assert!(!valid_content_type(bad), "{bad:?}");
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn webview_missing_body_is_empty_and_oversized_body_is_refused() {
+    use crate::webview::read_request_body;
+    assert_eq!(read_request_body::<()>(None, |_| None), Some(Vec::new()));
+    assert_eq!(read_request_body(Some(b"hello".as_slice()), |b| Some(b.to_vec())), Some(b"hello".to_vec()));
+    assert_eq!(read_request_body(Some(()), |_| None), None);
+}

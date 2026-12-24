@@ -346,7 +346,7 @@ fn resource_requested(window: u64, _: usize, event: Id) {
         let url = com::text(|url| com::request_url(request.id(), url));
         let method = com::text(|method| com::request_method(request.id(), method));
         let body = com::object(|body| com::request_body(request.id(), body));
-        let body = body.and_then(|body| contents(&body));
+        let body = read_request_body(body, |body| contents(&body));
         let own = url.starts_with(&format!("{}/", origin()));
         let answer = if own {
             body.as_deref().and_then(|body| {
@@ -374,6 +374,15 @@ fn resource_requested(window: u64, _: usize, event: Id) {
         }
     }
     wake();
+}
+
+/// Maps an absent request body (`None`) to an empty buffer while preserving
+/// `None` when reading an existing body fails (for example, over `MAX_REQUEST_BODY`).
+pub(crate) fn read_request_body<T>(body: Option<T>, read: impl FnOnce(T) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
+    match body {
+        None => Some(Vec::new()),
+        Some(stream) => read(stream),
+    }
 }
 
 /// All that is left in a stream, up to `MAX_REQUEST_BODY`.
