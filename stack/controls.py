@@ -13411,6 +13411,14 @@ CONTROLS = [
     ("client", "client/src/url.rs",
      "        self.secure || self.host", "        self.host",
      "only_tls_and_this_machine_are_private"),
+    ("foreign", "foreign/src/webview/windows.rs",
+     "url[host..].find(['/', '?', '#'])",
+     "url[host..].find('/')",
+     "webview_origin_and_content_type_guards"),
+    ("foreign", "foreign/src/webview/windows.rs",
+     "!ct.bytes().any(|b| (b < b' ' && b != b'\\t') || b == 0x7f)",
+     "!ct.bytes().any(|b| b == b'\\r')",
+     "webview_origin_and_content_type_guards"),
 ]
 
 
