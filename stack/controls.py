@@ -6220,7 +6220,7 @@ CONTROLS = [
      "if distance > WINDOW {", "if distance > WINDOW + 1 {",
      ("every_input_comes_back_from_inflate", "dynamic_codes_never_make_the_output_larger")),
     ("compress", "compress/src/deflate.rs",
-     "let limit = (data.len() - at).min(MAX_MATCH);", "let limit = (data.len() - at).min(MAX_MATCH + 1);",
+     "let limit = (data.len() - at).min(MAX_MATCH);\n        let mut best: Option<(usize, usize)> = None;", "let limit = (data.len() - at).min(MAX_MATCH + 1);\n        let mut best: Option<(usize, usize)> = None;",
      ("the_distance_code_is_complete_with_one_distance_and_with_none",
       "every_input_comes_back_from_inflate", "dynamic_codes_never_make_the_output_larger",
       "dynamic_codes_round_trip_through_inflate", "every_dynamic_block_has_a_valid_header", "edge_cases_round_trip",
