@@ -52,7 +52,8 @@ pub fn file_for(dir: &Path, link: &str, segments: &[String]) -> Result<PathBuf, 
         let bad = segment.is_empty()
             || segment == "."
             || segment == ".."
-            || segment.contains(['/', '\\', '\0', ':'])
+            || segment.contains(['/', '\\', '\0'])
+            || (cfg!(windows) && segment.contains(':'))
             || !single_normal;
         if bad {
             return Err(SiteError::BadSegment { link: link.to_owned(), segment: segment.clone() });
@@ -134,6 +135,12 @@ fn put(path: &Path, bytes: &[u8]) -> Result<(), SiteError> {
         fs::create_dir_all(parent).map_err(failed)?;
     }
     let partial = path.with_extension("html.partial");
+    if let Ok(meta) = fs::symlink_metadata(&partial) {
+        if !meta.file_type().is_file() {
+            return Err(SiteError::BadSegment { link: path.display().to_string(), segment: ".partial".to_owned() });
+        }
+        fs::remove_file(&partial).map_err(failed)?;
+    }
     let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&partial).map_err(failed)?;
     let res = out.write_all(bytes).and_then(|()| out.sync_all()).and_then(|()| {
         drop(out);

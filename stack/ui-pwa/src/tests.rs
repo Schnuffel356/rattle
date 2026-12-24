@@ -157,9 +157,10 @@ fn write_refuses_and_writes_nothing_when_a_listing_is_wrong() {
 #[test]
 fn the_worker_deletes_only_its_own_older_caches_and_keeps_other_origins_out() {
     let sw = worker("0123456789abcdef", &["index.html".into()], "index.html");
-    assert!(sw.contains(r#"const PREFIX = "ui-pwa-" + self.registration.scope + "-";"#), "{sw}");
+    assert!(sw.contains(r#"const BASE = "ui-pwa-";"#), "{sw}");
+    assert!(sw.contains(r#"const PREFIX = BASE + self.registration.scope + "-";"#), "{sw}");
     assert!(sw.contains(r#"const CACHE = PREFIX + "0123456789abcdef";"#), "{sw}");
-    assert!(sw.contains(r#"key.startsWith(PREFIX) && key !== CACHE"#), "{sw}");
+    assert!(sw.contains(r#"key !== CACHE && (key.startsWith(PREFIX) || (key.startsWith(BASE) && /^[0-9a-f]+$/.test(key.slice(BASE.length))))"#), "{sw}");
     assert!(sw.contains(r#"request.method !== "GET" || new URL(request.url).origin !== self.location.origin"#), "{sw}");
     assert!(sw.contains(r#"event.data === "ui-pwa:apply""#), "{sw}");
     assert!(sw.contains(r#"cache: "reload""#), "{sw}");

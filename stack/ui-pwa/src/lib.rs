@@ -125,12 +125,12 @@ impl Manifest {
                         ("src".to_owned(), text(&icon.src)),
                         ("sizes".to_owned(), text(&icon.sizes)),
                         ("type".to_owned(), text(&icon.kind)),
-                    ])
+                    ].into())
                 })
                 .collect();
             entries.push(("icons".to_owned(), Value::Array(icons)));
         }
-        json::encode(&Value::Object(entries))
+        json::encode(&Value::Object(entries.into()))
     }
 }
 
@@ -183,7 +183,8 @@ pub fn worker(version: &str, files: &[String], shell: &str) -> String {
     let list = json::encode(&Value::Array(files.iter().map(|f| Value::String(format!("./{f}"))).collect()));
     format!(
         "// Written by ui-pwa (issue #352). Do not edit: it is written again with each version.\n\
-const PREFIX = {prefix} + self.registration.scope + \"-\";\n\
+const BASE = {prefix};\n\
+const PREFIX = BASE + self.registration.scope + \"-\";\n\
 const CACHE = PREFIX + {version};\n\
 const FILES = {list};\n\
 const SHELL = {shell};\n\
@@ -193,7 +194,7 @@ self.addEventListener(\"install\", (event) => {{\n\
 }});\n\
 self.addEventListener(\"activate\", (event) => {{\n\
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys\n\
-    .filter((key) => key.startsWith(PREFIX) && key !== CACHE)\n\
+    .filter((key) => key !== CACHE && (key.startsWith(PREFIX) || (key.startsWith(BASE) && /^[0-9a-f]+$/.test(key.slice(BASE.length)))))\n\
     .map((key) => caches.delete(key)))).then(() => self.clients.claim()));\n\
 }});\n\
 self.addEventListener(\"message\", (event) => {{\n\
@@ -273,6 +274,12 @@ fn put(path: &Path, bytes: &[u8]) -> Result<(), PwaError> {
     let mut beside = path.as_os_str().to_owned();
     beside.push(".partial");
     let beside = PathBuf::from(beside);
+    if let Ok(meta) = fs::symlink_metadata(&beside) {
+        if !meta.file_type().is_file() {
+            return Err(PwaError::BadPath { path: beside.to_string_lossy().into_owned() });
+        }
+        fs::remove_file(&beside).map_err(error)?;
+    }
     let mut out = fs::OpenOptions::new().write(true).create_new(true).open(&beside).map_err(error)?;
     let res = out.write_all(bytes).and_then(|()| out.sync_all()).and_then(|()| {
         drop(out);
