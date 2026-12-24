@@ -358,12 +358,14 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         const key = now.join(" ");
         if (key === told) return false;
         told = key;
-        app.ui_environment?.(...now);
+        app.ui_environment(...now);
         return true;
     }
-    function environmentChanged(event) {
-        if (event && !tellEnvironment()) return;
+    function sayEnvironment() {
         host.firstElementChild?.dispatchEvent(new CustomEvent("window-change", {detail: {}}));
+    }
+    function environmentChanged() {
+        if (tellEnvironment()) sayEnvironment();
     }
 
     // An attribute callback can fire before later moves in the same
@@ -614,7 +616,7 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
     try {
         // An app that gets its frames from another program has no such export.
         if (app.ui_languages) sendLanguages();
-        tellEnvironment();
+        if (app.ui_environment) tellEnvironment();
         const first = hydrate ? null : frame(app.ui_start());
         const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
         if (!hydrate) release(host);
@@ -654,7 +656,7 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
             }
         }
         // Wasm already has the browser's values, but the restored Window still has the server's.
-        if (hydrate && live && app.ui_environment) environmentChanged();
+        if (hydrate && live && app.ui_environment) sayEnvironment();
     } catch (error) {
         if (live) unmount();
         else app.ui_stop();
