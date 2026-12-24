@@ -3773,7 +3773,7 @@ rows:
     openrattle: "Yes"
     issue: 1467
     origin: fork
-    evidence: [stack/ui-state/src/window.rs, stack/ui-web/src/window.rs]
+    evidence: [stack/ui-state/src/window.rs, stack/ui-web/src/environment.rs]
     test_file: stack/ui-web/test_theme.py
     test_name: run
     achieved_at: 2026-12-23
