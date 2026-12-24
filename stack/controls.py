@@ -13420,7 +13420,7 @@ CONTROLS = [
      "Error::Server(code, _) => Error::Server(code, \"the server refused AUTH PLAIN\".to_string())", "Error::Server(code, text) => Error::Server(code, text)",
      "a_refused_sign_in_keeps_the_code_and_not_the_servers_words"),
     ("ui-charts", "ui-charts/src/draw.rs",
-     "let safe: String = id\n        .chars()\n        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })\n        .collect();\n    format!(\"{safe}-hatch-{series}\")",
+     "let mut safe = String::with_capacity(id.len());\n    for &b in id.as_bytes() {\n        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.') {\n            safe.push(b as char);\n        } else if b == b'_' {\n            safe.push_str(\"__\");\n        } else {\n            use std::fmt::Write;\n            let _ = write!(&mut safe, \"_{b:02x}\");\n        }\n    }\n    format!(\"{safe}-hatch-{series}\")",
      "format!(\"{id}-hatch-{series}\")",
      "bar::chart_id_is_sanitized_in_svg_hatch_references"),
     ("ui-terminal", "ui-terminal/src/layout.rs",

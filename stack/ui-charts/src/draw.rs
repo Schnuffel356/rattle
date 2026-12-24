@@ -58,10 +58,17 @@ pub(crate) fn mark(series: usize, x: f64, y: f64) -> Result<Element, BuildError>
 }
 
 fn hatch_id(id: &str, series: usize) -> String {
-    let safe: String = id
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
-        .collect();
+    let mut safe = String::with_capacity(id.len());
+    for &b in id.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.') {
+            safe.push(b as char);
+        } else if b == b'_' {
+            safe.push_str("__");
+        } else {
+            use std::fmt::Write;
+            let _ = write!(&mut safe, "_{b:02x}");
+        }
+    }
     format!("{safe}-hatch-{series}")
 }
 
