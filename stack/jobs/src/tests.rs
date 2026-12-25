@@ -133,6 +133,16 @@ fn cron_finds_the_next_wall_minute_with_a_second_offset() {
 }
 
 #[test]
+fn an_hour_or_minute_that_does_not_exist_never_matches() {
+    let every = Cron::parse("* * * * *").unwrap();
+    let day = Date::new(2026, 12, 25).unwrap();
+    assert!(every.matches(day, 23, 59));
+    for (hour, minute) in [(24, 0), (0, 60), (32, 0), (0, 64), (u32::MAX, 0)] {
+        assert!(!every.matches(day, hour, minute), "{hour}:{minute}");
+    }
+}
+
+#[test]
 fn a_queue_retries_failures_with_doubling_waits_and_shuts_down_gracefully() {
     let queue = Queue::new(3);
     let ran = Arc::new(AtomicU32::new(0));

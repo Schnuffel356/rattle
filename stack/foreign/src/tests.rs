@@ -361,11 +361,36 @@ fn webview_origin_and_content_type_guards() {
 
 #[cfg(windows)]
 #[test]
-fn webview_missing_body_is_empty_and_oversized_body_is_refused() {
-    use crate::webview::read_request_body;
+fn webview_missing_body_is_empty_and_read_failure_is_refused() {
+    use crate::webview::{read_all, read_request_body};
     assert_eq!(read_request_body::<()>(None, |_| None), Some(Vec::new()));
     assert_eq!(read_request_body(Some(b"hello".as_slice()), |b| Some(b.to_vec())), Some(b"hello".to_vec()));
     assert_eq!(read_request_body(Some(()), |_| None), None);
+
+    // Multi-chunk body ending at EOF (`got == 0`) succeeds.
+    let chunks: &[&[u8]] = &[b"hel", b"lo", b""];
+    let mut i = 0;
+    let got = read_all(|buf| {
+        let chunk = chunks[i];
+        i += 1;
+        buf[..chunk.len()].copy_from_slice(chunk);
+        (0, chunk.len())
+    });
+    assert_eq!(got, Some(b"hello".to_vec()));
+
+    // A read error after partial bytes returns `None` instead of a truncated body.
+    let mut step = 0;
+    let failed = read_all(|buf| {
+        step += 1;
+        if step == 1 {
+            buf[..3].copy_from_slice(b"abc");
+            (0, 3)
+        } else {
+            (-1, 0)
+        }
+    });
+    assert_eq!(failed, None);
+    assert_eq!(read_request_body(Some(()), |_| failed), None);
 }
 
 #[cfg(windows)]

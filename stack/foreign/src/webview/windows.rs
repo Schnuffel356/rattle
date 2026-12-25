@@ -698,7 +698,7 @@ fn resource_requested(window: u64, _: usize, event: Id) {
 }
 
 /// Maps an absent request body (`None`) to an empty buffer while preserving
-/// `None` when reading an existing body fails (for example, over `MAX_REQUEST_BODY`).
+/// `None` when reading an existing body fails.
 pub(crate) fn read_request_body<T>(body: Option<T>, read: impl FnOnce(T) -> Option<Vec<u8>>) -> Option<Vec<u8>> {
     match body {
         None => Some(Vec::new()),
@@ -706,26 +706,33 @@ pub(crate) fn read_request_body<T>(body: Option<T>, read: impl FnOnce(T) -> Opti
     }
 }
 
-/// All that is left in a stream, up to `MAX_REQUEST_BODY`.
+/// Reads chunks until `got == 0`, returning `None` if any call reports an error (`outcome < 0`).
+pub(crate) fn read_all(mut read: impl FnMut(&mut [u8]) -> (i32, usize)) -> Option<Vec<u8>> {
+    let (mut all, mut part) = (Vec::new(), [0; 4096]);
+    loop {
+        let (outcome, got) = read(&mut part);
+        if outcome < 0 {
+            return None;
+        }
+        let got = part.len().min(got);
+        if got == 0 {
+            return Some(all);
+        }
+        all.extend_from_slice(&part[..got]);
+    }
+}
+
+/// All that is left in a stream, or `None` if reading reports an error.
 ///
 /// # Safety
 /// `stream` has the interface `ISequentialStream`.
 unsafe fn contents(stream: &Com) -> Option<Vec<u8>> {
-    const MAX_REQUEST_BODY: usize = 64 * 1024 * 1024;
-    let (mut all, mut part) = (Vec::new(), [0; 4096]);
-    loop {
+    read_all(|part| {
         let mut got = 0;
         // SAFETY: by the contract, and `part` has room for as much as is asked.
         let outcome = unsafe { com::read(stream.id(), part.as_mut_ptr(), part.len() as u32, &mut got) };
-        let chunk = &part[..part.len().min(got as usize)];
-        if all.len().checked_add(chunk.len()).is_none_or(|n| n > MAX_REQUEST_BODY) {
-            return None;
-        }
-        all.extend_from_slice(chunk);
-        if outcome < 0 || got == 0 {
-            return Some(all);
-        }
-    }
+        (outcome, got as usize)
+    })
 }
 
 /// The page, or a frame in it, wants to go to a URL.
