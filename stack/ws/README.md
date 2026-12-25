@@ -188,7 +188,7 @@ Publishing never blocks and never waits for a slow subscriber: when a subscriber
 - No clock: pings on a timer, a peer that never answers our close, and a handshake or read timeout are the caller's. The RFC asks for a TCP close after the closing handshake (section 7.1.1); the caller does it.
 - No compressed message in pieces: with `permessage-deflate` a message is held until its last fragment in either way of reading (up to `max_frame` compressed and `max_message` inflated), and no context takeover is negotiated. Both wait for a decoder in `compress` that works in pieces ([#1772](https://github.com/openrattleorg/rattle/issues/1772)); see [A message in pieces](#a-message-in-pieces).
 - No sending from a reader: `Encoder::text(s, false)` and `binary(b, false)` write a message in fragments, and the caller reads its own source.
-- No HTTP/2 (RFC 8441) and no `wss`: TLS is not in this stack yet. A handshake whose request target is an absolute URI (section 4.2.1 allows it) is already refused as malformed by `http`, which takes only the origin form.
+- No HTTP/2 (RFC 8441). The `ws` crate handles a supplied `Wire` stream; [`https`](../https/README.md) can serve it over `wss://`, and [`client::websocket::connect_secure`](../client/README.md) can open `wss://` with TLS roots. A handshake whose request target is an absolute URI (section 4.2.1 allows it) is still refused as malformed by `http`, which takes only the origin form.
 - No proof: these are `.rs` files for now, like the other crates.
 
 ## Tests
