@@ -420,33 +420,83 @@ fn a_non_ascii_addr_spec_is_refused_not_encoded() {
     assert!(from_line.contains("=?UTF-8?"), "got: {from_line}");
 }
 
+/// What a clash in an attachment has to hold: the boundary up to where a
+/// number may follow, for the random bytes of `boundary_beside`.
+fn mixed_prefix() -> String {
+    format!("=_mail_mixed_{}_=", "ab".repeat(16))
+}
+
+/// The boundary of a message with an attachment for each of `contents`.
+/// It is in none of them and within the limit of RFC 2046 section 5.1.1.
+fn boundary_beside(contents: &[String]) -> String {
+    let mut msg = basic_message();
+    for data in contents {
+        msg.attachments.push(Attachment {
+            filename: "x.bin".to_string(),
+            content_type: "application/octet-stream".to_string(),
+            data: data.clone().into_bytes(),
+        });
+    }
+    let boundary = boundaries(msg.build_with_random([0xab; 16]).unwrap()).remove(0);
+    assert!(boundary.len() <= 70, "{} characters: {boundary}", boundary.len());
+    assert!(contents.iter().all(|data| !data.contains(&boundary)), "in the contents: {boundary}");
+    boundary
+}
+
 #[test]
 fn a_boundary_collision_in_attachment_data_gets_a_longer_boundary() {
-    let mut msg = basic_message();
-    msg.attachments.push(Attachment {
-        filename: "x.bin".to_string(),
-        content_type: "application/octet-stream".to_string(),
-        data: format!("=_mail_mixed_{}_=____", "ab".repeat(16)).into_bytes(),
-    });
-    let text = String::from_utf8(msg.build_with_random([0xab; 16]).unwrap()).unwrap();
-    // Five underscores: one more than the four the data has after the prefix.
-    let expected = format!("boundary=\"=_mail_mixed_{}_=_____\"", "ab".repeat(16));
-    assert!(text.contains(&expected), "got: {text}");
+    let prefix = mixed_prefix();
+    assert_eq!(boundary_beside(&[format!("{prefix}____")]), format!("{prefix}0000000000000000"));
+}
+
+#[test]
+fn a_boundary_collision_with_23_underscores_stays_within_70_characters() {
+    let prefix = mixed_prefix();
+    // One underscore more than these would make 71 characters.
+    let data = format!("{prefix}{}", "_".repeat(23));
+    assert_eq!(boundary_beside(&[data]), format!("{prefix}0000000000000000"));
 }
 
 #[test]
 fn a_hostile_boundary_in_attachment_data_cannot_hang_build() {
+    let prefix = mixed_prefix();
+    let data = format!("{prefix}{}", "_".repeat(100_000));
+    assert_eq!(boundary_beside(&[data]), format!("{prefix}0000000000000000"));
+    // Every number up to 9999 is taken.
+    let data = (0..10_000).map(|n| format!("{prefix}{n:016x}")).collect();
+    assert_eq!(boundary_beside(&[data]), format!("{prefix}0000000000002710"));
+}
+
+#[test]
+fn a_boundary_gets_the_smallest_number_that_no_attachment_has() {
+    let prefix = mixed_prefix();
+    let taken = |n: u64| format!("{prefix}{n:016x}");
+    // 2 is free, 0 is there twice, and the numbers are in no order.
+    let contents = [format!("{} {} {}", taken(3), taken(1), taken(4)), format!("{}{}", taken(0), taken(0))];
+    assert_eq!(boundary_beside(&contents), taken(2));
+}
+
+#[test]
+fn a_boundary_collision_at_the_end_of_an_attachment_counts() {
+    let prefix = mixed_prefix();
+    // Too few bytes follow for a number, or none.
+    for end in ["", "000000000000000"] {
+        assert_eq!(boundary_beside(&[format!("{prefix}{end}")]), format!("{prefix}0000000000000000"));
+    }
+}
+
+#[test]
+fn a_boundary_in_the_text_parts_is_encoded_and_cannot_collide() {
+    let boundary = format!("=_mail_alt_{}_=", "ab".repeat(16));
     let mut msg = basic_message();
-    let mut data = format!("=_mail_mixed_{}_=", "ab".repeat(16)).into_bytes();
-    data.extend(vec![b'_'; 100_000]);
-    msg.attachments.push(Attachment {
-        filename: "x.bin".to_string(),
-        content_type: "application/octet-stream".to_string(),
-        data,
-    });
-    // The boundary would have to grow past 998 bytes, so the message is
-    // refused with LineTooLong instead of making the search quadratic.
-    assert!(matches!(msg.build_with_random([0xab; 16]), Err(MessageError::LineTooLong)));
+    msg.text = Some(format!("--{boundary}--"));
+    msg.html = Some(format!("<p>{boundary}0000000000000000</p>"));
+    let message = msg.build_with_random([0xab; 16]).unwrap();
+    let chosen = boundaries(message.clone()).remove(0);
+    assert!(chosen.ends_with("_="), "got a number: {chosen}");
+    // In the header, before each part and at the end: quoted-printable
+    // writes the `=` of the texts as `=3D`.
+    assert_eq!(String::from_utf8(message).unwrap().matches(&chosen).count(), 4);
 }
 
 /// A message with both kinds of boundary, and a fixed `Message-ID`.

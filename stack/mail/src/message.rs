@@ -501,33 +501,43 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// A MIME boundary that does not appear in any of `contents`: the
-/// `prefix`, plus one more underscore than the longest run of underscores
-/// that directly follows `prefix` in any content (no underscore when
-/// `prefix` appears nowhere). Each content is scanned once, so a hostile
-/// attachment cannot make the search quadratic.
+/// `prefix` alone when it appears nowhere, and otherwise the `prefix`
+/// and the smallest number that directly follows it in no content, as 16
+/// hexadecimal digits. The width is fixed, so a prefix of up to 54
+/// characters stays within the 70 that RFC 2046 section 5.1.1 allows.
+/// Each content is scanned once, so a hostile attachment cannot make the
+/// search quadratic.
 fn unique_boundary(prefix: &str, contents: &[&[u8]]) -> String {
     let needle = prefix.as_bytes();
     let mut found = false;
-    let mut underscores = 0;
+    // The 16 bytes after each occurrence, where there are so many.
+    let mut taken: Vec<&[u8]> = Vec::new();
     for content in contents {
         let mut i = 0;
         while i + needle.len() <= content.len() {
             if content[i..].starts_with(needle) {
                 found = true;
-                let mut j = i + needle.len();
-                while j < content.len() && content[j] == b'_' {
-                    j += 1;
+                let end = i + needle.len();
+                if let Some(after) = content.get(end..end + 16) {
+                    taken.push(after);
                 }
-                underscores = underscores.max(j - i - needle.len());
             }
             i += 1;
         }
     }
-    let mut boundary = prefix.to_string();
-    if found {
-        for _ in 0..=underscores {
-            boundary.push('_');
+    if !found {
+        return prefix.to_string();
+    }
+    // Numbers of one width sort as their digits do, so one walk finds the
+    // first gap.
+    taken.sort_unstable();
+    let mut number = 0u64;
+    let mut suffix = format!("{number:016x}");
+    for after in taken {
+        if after == suffix.as_bytes() {
+            number += 1;
+            suffix = format!("{number:016x}");
         }
     }
-    boundary
+    format!("{prefix}{suffix}")
 }

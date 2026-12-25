@@ -5935,6 +5935,13 @@ CONTROLS = [
     ("mail", "mail/src/message.rs",
      "let token = if has_parts {", "let token = if has_parts || !has_parts {",
      "a_message_with_one_part_asks_for_no_random_bytes"),
+    ("mail", "mail/src/message.rs",
+     "    taken.sort_unstable();\n", "",
+     "a_boundary_gets_the_smallest_number_that_no_attachment_has"),
+    ("mail", "mail/src/message.rs",
+     "found = true;", "found = i + needle.len() + 16 <= content.len();",
+     ("a_boundary_collision_in_attachment_data_gets_a_longer_boundary",
+      "a_boundary_collision_at_the_end_of_an_attachment_counts")),
     # mail (#1778): TLS from the first byte and by STARTTLS
     ("mail", "mail/src/secure.rs",
      'is_some_and(|word| word.eq_ignore_ascii_case("STARTTLS"))', 'is_some_and(|word| word == "STARTTLS")',

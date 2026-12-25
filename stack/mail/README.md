@@ -46,7 +46,7 @@ With `Options::tls` set, the last two change nothing: the password goes inside T
 
 ## Boundaries
 
-The boundary between the parts of a message has 16 bytes from the operating system's random source, so it cannot be predicted from other messages. It is still looked for in the attachments, and grows by underscores until it is not there.
+The boundary between the parts of a message has 16 bytes from the operating system's random source, so it cannot be predicted from other messages. It is still looked for in the attachments. When one of them has it, a number of 16 hexadecimal digits is added, one that follows it in none of them.
 
 - `build()` returns `MessageError::NoRandom` when the system gives no random bytes. There is no fallback. A message with one part has no boundary and does not ask for any.
 - `build_with_random(bytes)` takes the 16 bytes from you. Together with a `message_id` of your own it gives the same message every time, for tests.
@@ -54,6 +54,7 @@ The boundary between the parts of a message has 16 bytes from the operating syst
 ## Limits
 
 - No line of a built message exceeds **998 bytes** (RFC 5322 §2.1.1). A header that cannot be folded within this limit is refused with `MessageError::LineTooLong`.
+- A boundary is at most **63 characters** (RFC 2046 §5.1.1 allows 70), whatever the attachments hold.
 - Quoted-printable lines wrap at **76 characters** with a soft break.
 - Base64 attachment lines wrap at **76 characters** (RFC 2045 §6.8).
 - Message headers longer than **78 characters**, or **76** with encoded-words, are folded at their white space (RFC 5322 §2.2.3, RFC 2047 §2), address lists after a comma where possible. The headers of an attachment are not folded.
