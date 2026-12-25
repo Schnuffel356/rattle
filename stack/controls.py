@@ -1686,7 +1686,7 @@ CONTROLS = [
      'day.day().min(days_in_month(year, month))', 'day.day()',
      'calendar::page_keys_move_by_month_to_the_last_day_of_a_short_one'),
     ('ui-primitives', 'ui-primitives/src/calendar.rs',
-     'let year = count.div_euclid(12).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;', 'let year = day.year();',
+     'let year = count.div_euclid(12) as i64;', 'let year = day.year();',
      ('calendar::page_keys_move_by_month_to_the_last_day_of_a_short_one',
       '?calendar::nothing_leaves_the_limits')),
     ('ui-primitives', 'ui-primitives/src/calendar.rs',
@@ -14024,7 +14024,7 @@ CONTROLS = [
      "    emit::take();\n    js::clear();\n    console::take();\n    devtools::detach_all();\n    devtools::attach(console::Console);",
      "start_and_stop_clear_pending_scripts_and_js_waiters"),
     ("ui-pwa", "ui-pwa/src/lib.rs",
-     "const PREFIX = BASE + self.registration.scope + \\\"-\\\";",
+     "const PREFIX = BASE + SCOPE.length + \\\":\\\" + SCOPE + \\\"-\\\";",
      "const PREFIX = BASE;",
      "the_worker_deletes_only_its_own_older_caches_and_keeps_other_origins_out"),
     # postgres (#1787): statements kept between calls. What is kept, how many, and under which names

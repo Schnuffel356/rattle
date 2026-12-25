@@ -184,7 +184,8 @@ pub fn worker(version: &str, files: &[String], shell: &str) -> String {
     format!(
         "// Written by ui-pwa (issue #352). Do not edit: it is written again with each version.\n\
 const BASE = {prefix};\n\
-const PREFIX = BASE + self.registration.scope + \"-\";\n\
+const SCOPE = self.registration.scope;\n\
+const PREFIX = BASE + SCOPE.length + \":\" + SCOPE + \"-\";\n\
 const CACHE = PREFIX + {version};\n\
 const FILES = {list};\n\
 const SHELL = {shell};\n\
