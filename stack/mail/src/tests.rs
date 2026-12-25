@@ -210,8 +210,8 @@ fn a_single_text_part_in_mixed_keeps_its_exact_content() {
         content_type: "text/plain".to_string(),
         data: b"x".to_vec(),
     });
-    let text = String::from_utf8(msg.build().unwrap()).unwrap();
-    let boundary = "=_mail_mixed_boundary_=";
+    let text = String::from_utf8(msg.build_with_random([0xab; 16]).unwrap()).unwrap();
+    let boundary = format!("=_mail_mixed_{}_=", "ab".repeat(16));
     // Part 1 runs from the first boundary to the CRLF that precedes
     // the next one; that CRLF belongs to the delimiter.
     let part = text.split(&format!("--{boundary}\r\n")).nth(1).unwrap();
@@ -426,17 +426,18 @@ fn a_boundary_collision_in_attachment_data_gets_a_longer_boundary() {
     msg.attachments.push(Attachment {
         filename: "x.bin".to_string(),
         content_type: "application/octet-stream".to_string(),
-        data: b"=_mail_mixed_boundary_=____".to_vec(),
+        data: format!("=_mail_mixed_{}_=____", "ab".repeat(16)).into_bytes(),
     });
-    let text = String::from_utf8(msg.build().unwrap()).unwrap();
+    let text = String::from_utf8(msg.build_with_random([0xab; 16]).unwrap()).unwrap();
     // Five underscores: one more than the four the data has after the prefix.
-    assert!(text.contains("boundary=\"=_mail_mixed_boundary_=_____\""), "got: {text}");
+    let expected = format!("boundary=\"=_mail_mixed_{}_=_____\"", "ab".repeat(16));
+    assert!(text.contains(&expected), "got: {text}");
 }
 
 #[test]
 fn a_hostile_boundary_in_attachment_data_cannot_hang_build() {
     let mut msg = basic_message();
-    let mut data = b"=_mail_mixed_boundary_=".to_vec();
+    let mut data = format!("=_mail_mixed_{}_=", "ab".repeat(16)).into_bytes();
     data.extend(vec![b'_'; 100_000]);
     msg.attachments.push(Attachment {
         filename: "x.bin".to_string(),
@@ -445,7 +446,69 @@ fn a_hostile_boundary_in_attachment_data_cannot_hang_build() {
     });
     // The boundary would have to grow past 998 bytes, so the message is
     // refused with LineTooLong instead of making the search quadratic.
-    assert!(matches!(msg.build(), Err(MessageError::LineTooLong)));
+    assert!(matches!(msg.build_with_random([0xab; 16]), Err(MessageError::LineTooLong)));
+}
+
+/// A message with both kinds of boundary, and a fixed `Message-ID`.
+fn message_with_parts() -> Message {
+    let mut msg = basic_message();
+    msg.message_id = Some("<1@example.com>".to_string());
+    msg.html = Some("<p>Hello, Bob!</p>".to_string());
+    msg.attachments.push(Attachment {
+        filename: "a.txt".to_string(),
+        content_type: "text/plain".to_string(),
+        data: b"x".to_vec(),
+    });
+    msg
+}
+
+/// The boundaries that the headers of `message` name, in order.
+fn boundaries(message: Vec<u8>) -> Vec<String> {
+    let text = String::from_utf8(message).unwrap();
+    text.split("boundary=\"").skip(1).map(|rest| rest.split('"').next().unwrap().to_string()).collect()
+}
+
+#[test]
+fn the_boundaries_of_two_messages_differ() {
+    let msg = message_with_parts();
+    let first = boundaries(msg.build().unwrap());
+    let second = boundaries(msg.build().unwrap());
+    assert_eq!((first.len(), second.len()), (2, 2), "got: {first:?} and {second:?}");
+    assert_ne!(first[0], second[0]);
+    assert_ne!(first[1], second[1]);
+}
+
+#[test]
+fn the_same_random_bytes_give_the_same_message() {
+    let msg = message_with_parts();
+    let random: [u8; 16] = *b"\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\xff";
+    let message = msg.build_with_random(random).unwrap();
+    assert_eq!(message, msg.build_with_random(random).unwrap());
+    // Every byte is there, with its leading zero.
+    let token = "000102030405060708090a0b0c0d0eff";
+    assert_eq!(boundaries(message), [format!("=_mail_mixed_{token}_="), format!("=_mail_alt_{token}_=")]);
+}
+
+/// A system without a random source.
+fn no_random() -> Result<[u8; 16], crypto::random::Error> {
+    Err(crypto::random::Error::Unsupported)
+}
+
+#[test]
+fn without_random_bytes_a_message_with_parts_is_refused() {
+    let mut alternative = message_with_parts();
+    alternative.attachments.clear();
+    let mut mixed = message_with_parts();
+    mixed.html = None;
+    for msg in [message_with_parts(), alternative, mixed] {
+        assert_eq!(msg.build_from_source(no_random), Err(MessageError::NoRandom));
+    }
+}
+
+#[test]
+fn a_message_with_one_part_asks_for_no_random_bytes() {
+    let built = basic_message().build_from_source(|| panic!("asked for random bytes"));
+    assert!(built.is_ok(), "got: {built:?}");
 }
 
 #[test]

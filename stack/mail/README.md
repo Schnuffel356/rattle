@@ -44,6 +44,13 @@ With `Options::tls` set, the last two change nothing: the password goes inside T
 - **Header injection**: a header value containing CR, LF or NUL is refused by `Message::build()`. It is never folded into a new header. An attachment's `filename` and `content_type` are checked the same way; `"` and `\` in a filename are escaped for the quoted-string, or percent-encoded with the rest of a non-ASCII name (RFC 2231).
 - **Command injection**: an SMTP address containing CR, LF, spaces or angle brackets is refused by `Client::send()`. It is never sent as part of a command.
 
+## Boundaries
+
+The boundary between the parts of a message has 16 bytes from the operating system's random source, so it cannot be predicted from other messages. It is still looked for in the attachments, and grows by underscores until it is not there.
+
+- `build()` returns `MessageError::NoRandom` when the system gives no random bytes. There is no fallback. A message with one part has no boundary and does not ask for any.
+- `build_with_random(bytes)` takes the 16 bytes from you. Together with a `message_id` of your own it gives the same message every time, for tests.
+
 ## Limits
 
 - No line of a built message exceeds **998 bytes** (RFC 5322 §2.1.1). A header that cannot be folded within this limit is refused with `MessageError::LineTooLong`.
@@ -95,13 +102,12 @@ if let Err(error) = client.quit() {
 - **Client certificates**, and `STARTTLS` "if the server has it": with `Options::tls` it is TLS or an error.
 - **Reading the clock** for a message: the `Date` header is given by the caller. (The clock is read for the validity of a certificate.)
 - **Message-ID**: when `message_id` is `None`, one is made from the time, the process id and a counter, with the domain of `From`. Set your own if you must find the message again.
-- **MIME boundary randomness**: boundaries are deterministic (`=_mail_alt_boundary_=`, `=_mail_mixed_boundary_=`) with underscores appended if they appear in the content. They are unique within the message but predictable across messages.
 - **Address parsing**: `From`, `To`, `Cc` are passed through as given (after injection checks and encoded-word encoding; in `Name <addr>` only the display name is encoded, without its quotes and escaping backslashes, and a non-ASCII addr-spec is refused — RFC 2047 section 5 forbids an encoded-word in an addr-spec). The caller is responsible for valid address syntax.
 - **Attachment content types**: `content_type` is written as given (after the injection checks), even when it is not ASCII. The caller is responsible for valid syntax.
 - **SMTP extensions** beyond `STARTTLS` and `AUTH PLAIN`: no `8BITMIME`, `SIZE`, `PIPELINING`, etc. The client sends `EHLO` and looks for `STARTTLS` alone in the reply. `AUTH PLAIN` is sent whether or not the server lists it.
 
 ## Tests
 
-`stack/test.sh mail`. They check the RFC 4648 base64 test vectors, base64 and quoted-printable wrapping, encoded-word limits and escaping, header folding, the message builder (required headers, MIME structure, injection refusal including attachment fields, line limits, boundary collisions), and the SMTP client against a fake server thread (full conversation, dot-stuffing, the DATA terminator, server error codes, address refusal, multiline replies, the AUTH PLAIN loopback rule).
+`stack/test.sh mail`. They check the RFC 4648 base64 test vectors, base64 and quoted-printable wrapping, encoded-word limits and escaping, header folding, the message builder (required headers, MIME structure, injection refusal including attachment fields, line limits, boundary collisions, random boundaries), and the SMTP client against a fake server thread (full conversation, dot-stuffing, the DATA terminator, server error codes, address refusal, multiline replies, the AUTH PLAIN loopback rule).
 
 For TLS the fake server speaks TLS 1.3 with `tls::ServerConnection` and certificates that the tests make. In both modes they check a whole message, a wrong name, an unknown root, no roots, a forged and an expired certificate, a server that answers the handshake in plain text, the clean end of `quit`, and when a password may be sent. For `STARTTLS` they check a server that does not list it, one that refuses it, a refusal before it, bytes after the `220`, that a refused `EHLO` inside TLS is not made good by the one from before, and a server that sends a byte now and then. `stack/controls.py mail` plants a bug in each of these guards and requires that its test fails.
