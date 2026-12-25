@@ -42,6 +42,7 @@ mod part;
 pub mod popover;
 pub mod progress;
 pub mod pull_to_refresh;
+pub mod rating;
 pub mod resizable_panels;
 pub mod roving;
 pub mod scroll_area;

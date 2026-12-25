@@ -23,6 +23,7 @@ mod pagination;
 mod popover;
 mod progress;
 mod pull_to_refresh;
+mod rating;
 mod resizable_panels;
 mod right_to_left;
 mod roving;
