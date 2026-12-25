@@ -190,7 +190,7 @@ CONTROLS = [
      "a_three_page_site_builds_to_files_and_one_page_regenerates_alone"),
     ("ui-server", "ui-server/src/site.rs",
      "            || segment == \"..\"\n            || segment.contains(['/', '\\\\', '\\0'])\n            || (cfg!(windows) && segment.contains(':'))\n            || !single_normal;",
-     "            || segment.contains(['/', '\\\\', '\\0']);",
+     "            || segment.contains(['/', '\\\\', '\\0'])\n            || (false && !single_normal);",
      "a_three_page_site_builds_to_files_and_one_page_regenerates_alone"),
     ("ui-server", "ui-server/src/site.rs",
      "Some(entry) => entry.1 = now,", "Some(_) => {}",
