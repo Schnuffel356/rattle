@@ -541,7 +541,9 @@ fn compaction_does_not_follow_a_symlink() {
     q.enqueue("a", b"1", 1).unwrap();
     let other = dir.join("other");
     std::fs::write(&other, b"precious").unwrap();
-    let tmp = PathBuf::from(format!("{}.compact", path.display()));
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".compact");
+    let tmp = PathBuf::from(name);
     std::os::unix::fs::symlink(&other, &tmp).unwrap();
     assert!(q.compact().is_err());
     assert_eq!(std::fs::read(&other).unwrap(), b"precious");

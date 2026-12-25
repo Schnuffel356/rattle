@@ -14498,12 +14498,14 @@ def why(log, names):
 IGNORED = {
     # The last two have their control in what every other system builds.
     "darwin": {"an_answer_sent_before_the_body_was_read_still_counts", "a_window_that_cannot_open_is_an_error",
-               "a_picture_that_cannot_be_taken_is_an_error", "an_offscreen_app_that_cannot_open_is_an_error"},
-    # Tests of code that only macOS builds, and of shells that Linux may lack.
+               "a_picture_that_cannot_be_taken_is_an_error", "an_offscreen_app_that_cannot_open_is_an_error",
+               "webview_origin_and_content_type_guards"},
+    # Tests of code that only macOS or Windows builds, and of shells that Linux may lack.
     "linux": {"webview::a_window_off_the_main_thread_is_refused_and_its_answers_are_dropped",
               "webview::a_picture_with_no_pixels_or_too_many_is_refused",
               "webview::a_window_has_a_finite_size_and_place",
-              "platform::without_a_reason_in_info_plist_nothing_is_asked", "zsh_is_asked_for_the_right_words"},
+              "platform::without_a_reason_in_info_plist_nothing_is_asked", "zsh_is_asked_for_the_right_words",
+              "webview_origin_and_content_type_guards"},
 }
 
 
