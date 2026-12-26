@@ -67,7 +67,19 @@ let task = ui_desktop::task::start("sign-in-done", move || {
 })?;
 ```
 
-Keep the task and cancellation handle in your window state. Call `cancel.cancel()` on Cancel or window close. Handle `data-on-sign-in-done` on the root element and call `task.take()` once. Other apps can call `sign_in` on their own worker. Use `(person.id.issuer(), person.id.subject())` to identify the account. The app owns the tokens and chooses whether to store a refresh token in its platform credential store.
+Keep the task and the cancellation handle in your window state. Call `cancel.cancel()` when the person cancels, and also when that state is dropped: a window can close without asking its app, and then the sign-in would go on with nobody to take its result.
+
+```rust
+struct SignIn { task: ui_desktop::task::Task<Result<desktop::SignedIn, desktop::Error>>, cancel: Cancel }
+
+impl Drop for SignIn {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+    }
+}
+```
+
+Handle `data-on-sign-in-done` on the root element and call `task.take()` once. Other apps can call `sign_in` on their own worker. Use `(person.id.issuer(), person.id.subject())` to identify the account. The app owns the tokens and chooses whether to store a refresh token in its platform credential store.
 
 With rustc on macOS or Linux, `sign_in` launches `/usr/bin/open` or `/usr/bin/gio` directly. A missing executable, handler or failed launch returns `Error::Browser`. These platforms also support `sign_in_with`. A Rattle program on Linux needs `sign_in_with` today because its standard library cannot launch a subprocess. Both entry points return `Error::Unsupported` on Windows.
 
