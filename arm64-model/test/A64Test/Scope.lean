@@ -14,7 +14,10 @@ open A64
 theorem add32IsNone : decode 0x11000420 = none := by decide -- add w0, w1, #1
 theorem adds32IsNone : decode 0x31000420 = none := by decide -- adds w0, w1, #1
 theorem andLsrIsNone : decode 0x8A420C20 = none := by decide -- and x0, x1, x2, lsr #3
-theorem bicIsNone : decode 0x8A220020 = none := by decide -- bic x0, x1, x2
+theorem bic32IsNone : decode 0x0A220020 = none := by decide -- bic w0, w1, w2
+theorem bicLsrIsNone : decode 0x8A620C20 = none := by decide -- bic x0, x1, x2, lsr #3
+theorem eonAsrIsNone : decode 0xCAA21020 = none := by decide -- eon x0, x1, x2, asr #4
+theorem bicsRorIsNone : decode 0xEAE21420 = none := by decide -- bics x0, x1, x2, ror #5
 theorem subsAsrIsNone : decode 0xEB820420 = none := by decide -- subs x0, x1, x2, asr #1
 theorem cbz32IsNone : decode 0x34000000 = none := by decide -- cbz w0, .
 theorem lsrShiftIsNone : decode 0x8B420C20 = none := by decide -- add x0, x1, x2, lsr #3

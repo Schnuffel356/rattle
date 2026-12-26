@@ -30,9 +30,9 @@ has no dependencies beyond Lean core. Tracking issue:
 - `NOP`, `YIELD` and `DMB ISH`, which change nothing that one thread sees
 - `ADDS`/`SUBS`, immediate and register (LSL only), which set NZCV;
   `CMP` and `CMN` are these with `Rd = 31`
-- `AND`/`ORR`/`EOR`/`ANDS`, shifted register (LSL only); `MOV Xd, Xm`
-  is `ORR Xd, XZR, Xm` and `TST` is `ANDS` with `Rd = 31`; also `ORN`, so
-  `MVN`
+- `AND`/`ORR`/`EOR`/`ANDS` and `BIC`/`ORN`/`EON`/`BICS`, shifted register
+  (LSL only). `MOV Xd, Xm` is `ORR Xd, XZR, Xm`, `MVN Xd, Xm` is
+  `ORN Xd, XZR, Xm` and `TST` is `ANDS` with `Rd = 31`
 - `B.cond` (all sixteen condition codes), `CBZ`/`CBNZ`, `TBZ`/`TBNZ`
 - `AND`/`ORR`/`EOR`/`ANDS`, immediate: any 64-bit bitmask immediate
   (`and x0, x1, #0xff`, `mov x0, #0x5555555555555555`, `tst x1, #0xf0`);
@@ -79,8 +79,7 @@ immediate (so `and sp, x1, #0xfffffffffffffff0`). Everywhere else it is XZR: rea
 yield zero and writes are discarded. An SP that is not 16-byte aligned is
 not checked; hardware faults on a load or store through one.
 
-Out of scope: other 32-bit variants, shifted-register
-forms beyond LSL, the inverted logical forms `BIC`, `EON` and `BICS`,
+Out of scope: other 32-bit variants, shifted-register forms beyond LSL,
 other loads and stores (`LDNP`/`STNP`, sign-extending loads, register
 offsets, pre- and post-index `LDR`/`STR`), exclusive loads and stores and
 `CLREX` (the state has no monitor), other orderings of the atomic forms, the
