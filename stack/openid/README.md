@@ -39,6 +39,42 @@ They fill in an `App`; everything after that is the same sign-in. Register the a
 - **Microsoft with more than one tenant**: each person's issuer is that of their own tenant, checked against the `tid` claim and the key that signed. Anyone with such an account can sign in, so what they may do is for the app to decide, by issuer and subject. **Never decide by the email address: a tenant's administrator can write any address there.**
 - To renew without the person, ask for a refresh token: add `offline_access` to `scope` for Microsoft; GitLab gives one by itself. Google wants a parameter in the address instead: `App { extra: &[("access_type", "offline")], ..App::google(...) }`. It gives the token only when the person agrees, so the first time; `("prompt", "consent")` asks again.
 
+## Sign in from a desktop app
+
+Register a **public native client** with your OpenID Connect provider. The provider must accept a loopback redirect with an OS-assigned port and PKCE with S256. Give the app the issuer, authorization endpoint, token endpoint and JWKS URL from the provider's configuration. Copy its `authorization_response_iss_parameter_supported` setting to `issuer_in_response`. All four provider URLs use HTTPS. Give each issuer in the app a distinct registered callback path.
+
+```rust
+use openid::desktop::{self, App, Cancel, Registration};
+
+let app = App {
+    provider: Registration {
+        issuer: "https://login.example".into(),
+        authorization_endpoint: "https://login.example/authorize".into(),
+        token_endpoint: "https://login.example/token".into(),
+        jwks_uri: "https://login.example/keys".into(),
+        issuer_in_response: true,
+    },
+    client_id: "my-desktop-client".into(),
+    scope: "openid email".into(),
+    redirect_path: "/oauth/back/example".into(),
+    name: "My App".into(),
+    return_message: "Return to My App to finish signing in.".into(),
+};
+let cancel = Cancel::new();
+let worker_cancel = cancel.clone();
+let task = ui_desktop::task::start("sign-in-done", move || {
+    desktop::sign_in(&app, roots, &worker_cancel)
+})?;
+```
+
+Keep the task and cancellation handle in your window state. Call `cancel.cancel()` on Cancel or window close. Handle `data-on-sign-in-done` on the root element and call `task.take()` once. Other apps can call `sign_in` on their own worker. Use `(person.id.issuer(), person.id.subject())` to identify the account. The app owns the tokens and chooses whether to store a refresh token in its platform credential store.
+
+The launcher uses the macOS `/usr/bin/open` or Linux `/usr/bin/gio` directly. A missing executable, handler or failed launch returns `Error::Browser`. Windows returns `Error::Unsupported`. The current Rattle Linux runtime also returns `Unsupported` because its standard library cannot launch a process. The fake opener exercises the rest of the flow with either compiler.
+
+The app listens on a free port at `127.0.0.1`, falling back to `[::1]`. The first valid code or denial closes the listener. Favicon requests and invalid answers leave it open. Eight connections can be read in parallel, with a 16 KiB request head and an 8 KiB query limit. Extra connections wait in the OS queue while slots are full. Every accepted connection has one second, including one that sends nothing. The browser has five minutes overall. The return page renders the app's words as plain text and the app shows the sign-in result.
+
+Cancellation closes the listener and cleans up the opener process once process startup returns control. The app cannot cancel an HTTPS request already in flight. Each request has the provider client's ten-second timeout, and the attempt checks cancellation when the request returns before doing more work or returning tokens. The desktop code starts no threads of its own. If a system name lookup outlasts the client deadline, `client` lets that lookup finish separately.
+
 ## Apple
 
 ```rust

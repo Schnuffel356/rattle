@@ -27,6 +27,25 @@ fn state() -> State {
 }
 
 #[test]
+fn public_redirect_checks_state_then_issuer_then_the_answer() {
+    let state = state();
+    let right = state.as_str();
+    let issuer = "https://provider.example";
+    let bad = "https://other.example";
+    let check = |query: &str, require: bool| check_public_redirect(query, &state, issuer, require);
+    assert_eq!(check(&format!("state=wrong&iss={bad}&code=a&error=denied"), true).unwrap_err(), RedirectRefused::State);
+    assert_eq!(check(&format!("state={right}&iss={bad}&code=a&error=denied"), true).unwrap_err(), RedirectRefused::Issuer);
+    assert_eq!(check(&format!("state={right}&iss={issuer}&code=a&error=denied"), true).unwrap_err(), RedirectRefused::Query);
+    assert_eq!(check(&format!("state={right}&error=denied"), true).unwrap_err(), RedirectRefused::Issuer);
+    assert_eq!(check(&format!("state={right}&iss={bad}&error=denied"), false).unwrap_err(), RedirectRefused::Issuer);
+    assert!(check(&format!("state={right}&error=denied"), false).unwrap().is_none());
+    assert!(check(&format!("state={right}&iss={issuer}&error=denied"), true).unwrap().is_none());
+    let code = check(&format!("state={right}&iss={issuer}&code=private-code"), true).unwrap().unwrap();
+    assert_eq!(code.as_str(), "private-code");
+    assert!(!format!("{code:?}").contains("private-code"));
+}
+
+#[test]
 fn the_rfc_7636_appendix_b_vector() {
     // The verifier of appendix B is 43 base64url characters: 32 bytes.
     // Decoding it and making a Verifier of those bytes gives it back.

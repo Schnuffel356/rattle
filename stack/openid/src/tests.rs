@@ -19,6 +19,8 @@ use std::thread::JoinHandle;
 mod account;
 mod apple;
 mod certificates;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod desktop;
 mod known;
 
 const NOW: u64 = 1_800_000_000;
@@ -42,6 +44,9 @@ struct Behaviour {
     key_members: &'static str,
     /// Whether this is the app's secret, for the provider at this address.
     secret: fn(&str, &str) -> bool,
+    /// The test's desktop registration has only a public client ID.
+    public: bool,
+    token_gate: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
     /// The scope that the app has to ask for.
     scope: &'static str,
     /// A part of the claims, and what stands there instead, with `{at}` in both.
@@ -143,12 +148,22 @@ impl Inside {
 
     fn token(&self, authorization: Option<&str>, body: &str) -> Response {
         lock(&self.token_requests).push((authorization.map(str::to_string), body.to_string()));
-        let behaviour = lock(&self.behaviour);
+        let mut behaviour = lock(&self.behaviour);
+        if let Some((entered, resume)) = behaviour.token_gate.take() {
+            entered.send(()).unwrap();
+            resume.recv_timeout(Duration::from_secs(20)).unwrap();
+        }
         if let Some((status, text)) = behaviour.token {
             return json(status, text);
         }
         let no = |code: &str| json(400, &format!(r#"{{"error":"{code}"}}"#));
-        if !is_the_app(authorization, body, |shown| (behaviour.secret)(&self.issuer, shown)) {
+        let client_matches = if behaviour.public {
+            authorization.is_none() && field(body, "client_secret").is_none()
+                && field(body, "client_id").as_deref() == Some(CLIENT)
+        } else {
+            is_the_app(authorization, body, |shown| (behaviour.secret)(&self.issuer, shown))
+        };
+        if !client_matches {
             return no("invalid_client");
         }
         if field(body, "grant_type").as_deref() == Some("refresh_token") {
@@ -187,6 +202,23 @@ impl Inside {
         let signature = base64url::encode(&certificates::key(n).sign(input.as_bytes()).to_bytes());
         let refresh = self.new_refresh_token();
         json(200, &format!(r#"{{"access_token":"an access token","token_type":"Bearer","expires_in":3600,"refresh_token":"{refresh}","id_token":"{input}.{signature}"}}"#))
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn authorize_desktop(&self, request: &Request) -> Response {
+        let query = request.query.as_deref().unwrap();
+        let ask = |name: &str| field(query, name).unwrap();
+        assert_eq!(ask("response_type"), "code");
+        assert_eq!(ask("client_id"), CLIENT);
+        assert_eq!(ask("scope"), "openid email");
+        assert_eq!(ask("code_challenge_method"), "S256");
+        let redirect_uri = ask("redirect_uri");
+        let code = format!("code-{}", self.codes.fetch_add(1, Ordering::SeqCst));
+        let given = Given { code: code.clone(), challenge: ask("code_challenge"), redirect_uri: redirect_uri.clone(), nonce: ask("nonce") };
+        lock(&self.given).push(given);
+        let state = ask("state");
+        let issuer = self.issuer.replace(":", "%3A").replace("/", "%2F");
+        Response::new(302).header("Location", &format!("{redirect_uri}?code={code}&state={state}&iss={issuer}")).unwrap()
     }
 
     fn new_refresh_token(&self) -> String {
@@ -236,6 +268,8 @@ impl Provider {
                 shows: vec![(7, "k1")],
                 key_members: "",
                 secret: |_, shown| shown == SECRET,
+                public: false,
+                token_gate: None,
                 scope: "openid email",
                 claims: ("", ""),
                 documents: None,
@@ -277,6 +311,11 @@ impl Provider {
             .route("POST", "/revoke", Box::new(move |call: &Call| {
                 revoke.revoke(call.request.header("Authorization"), std::str::from_utf8(call.body).unwrap())
             }) as Handler);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let router = {
+            let provider = Arc::clone(&inside);
+            router.route("GET", "/authorize", Box::new(move |call: &Call| provider.authorize_desktop(call.request)) as Handler)
+        };
         let tls = https::Tls::new(vec![certificates::server()], certificates::key(9)).unwrap();
         let running = https::server(listener, tls).unwrap();
         let stopper = running.stopper();
