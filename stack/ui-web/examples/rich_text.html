@@ -34,7 +34,8 @@
     const available = new WeakMap();
     const stop = mount(root, instance.exports, {emit(name, detail) {
         richTextOutput(root, name, detail);
-        root.dispatchEvent(new CustomEvent("editor-patch", {bubbles: true, detail}));
+        root.dispatchEvent(new CustomEvent(name === "rich-text-patch" ? "editor-patch" : name,
+            {bubbles: true, detail}));
     }});
     let editor = get("first");
     function show() {

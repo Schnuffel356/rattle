@@ -45,7 +45,20 @@ impl App for Example {
         state.count += 1;
     }
 
-    fn on_event(state: &mut State, name: &str, event: Event<'_>, _: &mut Control, out: &mut Outbox<()>) {
+    fn on_event(state: &mut State, name: &str, event: Event<'_>, control: &mut Control, out: &mut Outbox<()>) {
+        if cfg!(rich_text_tests) && name == "around-editor" {
+            let value = match event {
+                Event::KeyDown { key } => {
+                    if matches!(key, "q" | "i") {
+                        control.prevent_default();
+                    }
+                    key
+                }
+                _ => event.name(),
+            };
+            ui_web::emit::emit("editor-interaction", Value::String(value.to_owned())).unwrap();
+            return;
+        }
         if let Event::Click { .. } = event {
             if name == "patch" {
                 Self::update(state, (), out);
@@ -70,7 +83,13 @@ impl App for Example {
         let patch = Node::new("button").unwrap().attr("id", "patch").unwrap()
             .attr("data-on-click", "patch").unwrap()
             .child(Element::text(&format!("Update label ({})", state.count))).unwrap();
-        Element::node(Node::new("section").unwrap().child(Element::node(patch)).unwrap()
+        let mut section = Node::new("section").unwrap();
+        if cfg!(rich_text_tests) {
+            for event in ["keydown", "click", "pointerdown", "focusin", "focusout"] {
+                section = section.attr(&format!("data-on-{event}"), "around-editor").unwrap();
+            }
+        }
+        Element::node(section.child(Element::node(patch)).unwrap()
             .child(slot("first", &format!("First document ({})", state.count))).unwrap()
             .child(slot("second", "Second document")).unwrap())
     }

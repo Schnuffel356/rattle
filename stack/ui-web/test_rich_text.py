@@ -28,7 +28,7 @@ def check(chrome, expression, expected):
 def key(chrome, name, code, *, text="", modifiers=0, command=None):
     if name == "Enter":
         text = "\r"
-    vk = ord(name.upper()) if len(name) == 1 else {"Backspace": 8, "Enter": 13, "Delete": 46}[name]
+    vk = ord(name.upper()) if len(name) == 1 else {"Backspace": 8, "Enter": 13, "Escape": 27, "Delete": 46}[name]
     for kind in ("keyDown", "keyUp"):
         params = dict(type=kind, key=name, code=code, modifiers=modifiers, windowsVirtualKeyCode=vk)
         if kind == "keyDown":
@@ -179,6 +179,52 @@ def run(chrome, url):
     print("rich text: trusted editing, undo/redo, clipboard, composition guard, repair and unmount passed")
 
 
+def integration(chrome, url):
+    chrome.page("Page.navigate", {"url": url})
+    chrome.wait("document.querySelector('#first strong')?.textContent", "bold", "integration editor ready")
+    check(chrome, """window.interactions = []; window.one = document.querySelector('#first > div');
+        document.addEventListener('editor-interaction', e => interactions.push(e.detail));
+        one.focus(); getSelection().collapse(one.firstChild.querySelector('strong').firstChild, 2);
+        interactions""", ["focusin"])
+    key(chrome, "Escape", "Escape")
+    key(chrome, "q", "KeyQ", text="q")
+    key(chrome, "i", "KeyI", modifiers=2)
+    key(chrome, "x", "KeyX", text="x")
+    check(chrome, "[interactions, one.firstChild.querySelector('strong').textContent, !!one.querySelector('em')]",
+          [["focusin", "Escape", "q", "i", "x"], "boxld", False])
+    check(chrome, """one.dispatchEvent(new FocusEvent('focusout', {bubbles:true, relatedTarget:one.firstChild}));
+        interactions.length""", 5)
+    x, y = chrome.evaluate("""(() => {
+        const r = one.firstChild.getBoundingClientRect();
+        return [Math.round(r.left + 4), Math.round((r.top + r.bottom) / 2)];
+    })()""")
+    for kind in ("mousePressed", "mouseReleased"):
+        chrome.page("Input.dispatchMouseEvent", {"type": kind, "x": x, "y": y, "button": "left", "clickCount": 1})
+    check(chrome, "interactions.slice(-2)", ["pointerdown", "click"])
+    check(chrome, """document.getElementById('bold').focus(); interactions.at(-1)""", "focusout")
+
+    # Place the caret offscreen without scrolling, then exercise a patch,
+    # an edit at the edge, and a caret below the fold inside a single block.
+    check(chrome, """one.focus({preventScroll:true}); getSelection().collapse(one.lastChild.firstChild, 1);
+        one.scrollTop = 0; document.getElementById('patch').click(); one.scrollTop""", 0)
+    check(chrome, """window.caretVisible = () => {
+        const sel = getSelection(), range = document.createRange();
+        range.setStart(sel.focusNode, sel.focusOffset);
+        range.collapse(true);
+        const caret = range.getBoundingClientRect(), box = one.getBoundingClientRect();
+        return caret.height > 0 && caret.top >= box.top && caret.bottom <= box.bottom;
+    }; true""", True)
+    for _ in range(18):
+        key(chrome, "Enter", "Enter")
+    key(chrome, "x", "KeyX", text="x")
+    check(chrome, "caretVisible()", True)
+    for _ in range(24):
+        key(chrome, "Enter", "Enter", modifiers=8)
+    key(chrome, "x", "KeyX", text="x")
+    check(chrome, "one.lastChild.getBoundingClientRect().height > one.clientHeight && caretVisible()", True)
+    print("rich text: app event forwarding, cancellation and caret scrolling passed")
+
+
 def shadow(chrome):
     check(chrome, """(async () => {
         const [{define}, {richTextOutput, startRichText}] = await Promise.all([
@@ -188,6 +234,8 @@ def shadow(chrome):
         define('rich-text-app', () => new WebAssembly.Instance(module).exports);
         const app = document.createElement('rich-text-app');
         app.addEventListener('rich-text-patch', e => richTextOutput(app.shadowRoot, e.type, e.detail));
+        window.shadowEvents = [];
+        app.addEventListener('editor-interaction', e => shadowEvents.push(e.detail));
         await new Promise(resolve => {
             app.addEventListener('ui-ready', () => { startRichText(app.shadowRoot); resolve(); });
             document.body.append(app);
@@ -198,6 +246,8 @@ def shadow(chrome):
         getSelection().setBaseAndExtent(inside.children[2].firstChild, 2, inside.querySelector('strong').firstChild, 2);
         return getSelection().direction;
     })()""", "backward")
+    key(chrome, "Escape", "Escape")
+    check(chrome, "shadowEvents.filter(e => e === 'Escape').length", 1)
     key(chrome, "x", "KeyX", text="x")
     check(chrome, "inside.firstChild.textContent", "boxום")
     key(chrome, "z", "KeyZ", modifiers=2, command="Undo")
@@ -218,7 +268,8 @@ class Site(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work:
         folder = Path(work)
-        build(HERE / "examples/rich_text.rs", folder / "rich_text.wasm", also=("ui-primitives",))
+        build(HERE / "examples/rich_text.rs", folder / "rich_text.wasm", also=("ui-primitives",),
+              options=("--cfg", "rich_text_tests"))
         for source, target in (("examples/rich_text.html", "index.html"), ("src/ui.js", "ui.js"),
                                ("rich-text.js", "rich-text.js"), ("element.js", "element.js")):
             shutil.copyfile(HERE / source, folder / target)
@@ -229,5 +280,6 @@ if __name__ == "__main__":
                 print(chrome.send("Browser.getVersion")["product"], flush=True)
                 run(chrome, f"http://127.0.0.1:{server.server_port}/")
                 shadow(chrome)
+                integration(chrome, f"http://127.0.0.1:{server.server_port}/")
             finally:
                 chrome.close()

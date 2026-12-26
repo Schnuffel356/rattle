@@ -12,6 +12,46 @@ const input = new Map([
     ["formatBold", "bold"], ["formatItalic", "italic"],
 ]);
 
+const forwarded = [
+    "keydown", "keyup", "click", "dblclick", "auxclick", "contextmenu",
+    "pointerdown", "pointerup", "pointermove", "pointerover", "pointerout",
+    "pointercancel", "gotpointercapture", "lostpointercapture",
+    "mousedown", "mouseup", "mousemove", "mouseover", "mouseout",
+    "focus", "blur", "focusin", "focusout",
+];
+const crossings = new Set(["focus", "blur", "focusin", "focusout",
+    "pointerover", "pointerout", "mouseover", "mouseout"]);
+
+function nearest(start, end, low, high) {
+    return start < low ? start - low : end > high ? end - high : 0;
+}
+
+function reveal(surface, point) {
+    const doc = surface.ownerDocument, view = doc.defaultView;
+    const [node, offset] = point;
+    const range = doc.createRange();
+    range.setStart(node, offset);
+    range.collapse(true);
+    const marker = node.childNodes[offset] ?? node.lastChild;
+    for (let element = surface; element; element = element.parentElement ?? element.getRootNode().host) {
+        const page = element === doc.scrollingElement;
+        const style = view.getComputedStyle(element);
+        const scrollX = page || /auto|scroll|overlay/.test(style.overflowX);
+        const scrollY = page || /auto|scroll|overlay/.test(style.overflowY);
+        if (!scrollX && !scrollY) continue;
+        const box = element.getBoundingClientRect();
+        let caret = range.getBoundingClientRect();
+        // An empty line has a placeholder break and no text rectangle.
+        if (!caret.height) caret = marker?.getBoundingClientRect?.() ?? caret;
+        if (!caret.height) return;
+        const left = page ? 0 : box.left + element.clientLeft;
+        const top = page ? 0 : box.top + element.clientTop;
+        const dx = scrollX ? nearest(caret.left, caret.right, left, left + element.clientWidth) : 0;
+        const dy = scrollY ? nearest(caret.top, caret.bottom, top, top + element.clientHeight) : 0;
+        if (dx || dy) element.scrollBy({left: dx, top: dy, behavior: "instant"});
+    }
+}
+
 function size(node) {
     if (isText(node)) return scalars(node.data);
     if (node.localName === "br") return node.hasAttribute("data-rich-placeholder") ? 0 : 1;
@@ -169,6 +209,33 @@ class RichText extends HTMLElement {
         this.ownerDocument.getSelection().setBaseAndExtent(...boundary(this.#blocks[a], x), ...boundary(this.#blocks[f], y));
     }
 
+    #forward(event) {
+        event.stopPropagation();
+        if (crossings.has(event.type) && event.relatedTarget instanceof Node && this.contains(event.relatedTarget)) return;
+        // The app's indexed tree ends at the slot. Dispatch from there so
+        // the host can resolve the path, including any ancestor handlers.
+        if (!this.dispatchEvent(new event.constructor(event.type, event))) {
+            event.preventDefault();
+            return;
+        }
+        if (!this.isConnected || event.defaultPrevented) {
+            event.preventDefault();
+            return;
+        }
+        if (event.type === "keydown") this.#key(event);
+        if (event.type === "click" && event.target.closest?.("a")) event.preventDefault();
+        if (event.type === "focusout") {
+            if (this.#composing) {
+                this.#composing = false;
+                this.#before = undefined;
+                this.#send("sync");
+            } else {
+                this.#select(this.#selection(false));
+            }
+            this.#send("close");
+        }
+    }
+
     #begin() {
         const doc = this.ownerDocument, surface = doc.createElement("div");
         this.#surface = surface;
@@ -187,15 +254,13 @@ class RichText extends HTMLElement {
         };
         surface.addEventListener("beforeinput", event => this.#beforeInput(event), options);
         surface.addEventListener("input", event => this.#afterInput(event), options);
-        surface.addEventListener("keydown", event => this.#key(event), options);
         surface.addEventListener("cut", event => this.#cut(event), options);
-        surface.addEventListener("click", event => {
-            stop(event);
-            if (event.target.closest("a")) event.preventDefault();
-        }, options);
+        const capture = {...options, capture: true};
+        for (const type of forwarded) surface.addEventListener(type, event => this.#forward(event), capture);
         for (const type of ["paste", "dragstart", "drop"]) surface.addEventListener(type, block, options);
-        for (const type of ["copy", "keyup", "pointerdown", "pointerup", "mousedown", "mouseup", "dblclick", "compositionupdate"]) {
-            surface.addEventListener(type, stop, options);
+        // Enter and leave already fire for the slot itself.
+        for (const type of ["pointerenter", "pointerleave", "mouseenter", "mouseleave", "copy", "selectstart", "compositionupdate"]) {
+            surface.addEventListener(type, stop, capture);
         }
         surface.addEventListener("compositionstart", event => {
             stop(event);
@@ -206,11 +271,6 @@ class RichText extends HTMLElement {
         surface.addEventListener("compositionend", event => {
             stop(event);
             setTimeout(() => { if (!options.signal.aborted && this.#composing) finish(); }, 0);
-        }, options);
-        surface.addEventListener("focusout", () => {
-            if (this.#composing) finish();
-            else this.#select(this.#selection(false));
-            this.#send("close");
         }, options);
         doc.addEventListener("selectionchange", () => {
             if (!this.#composing) this.#select(this.#selection());
@@ -280,7 +340,6 @@ class RichText extends HTMLElement {
     }
 
     #key(event) {
-        event.stopPropagation();
         if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || this.#composing) return;
         const key = event.key.toLowerCase();
         const action = key === "z" ? (event.shiftKey ? "redo" : "undo") :
@@ -358,6 +417,10 @@ class RichText extends HTMLElement {
         this.#observer.takeRecords();
         this.#last = selection;
         this.#restore(selection);
+        if (removed && this.getRootNode().activeElement === this.#surface) {
+            const [, , focus, offset] = selection;
+            reveal(this.#surface, boundary(this.#blocks[focus], offset));
+        }
         this.dispatchEvent(new CustomEvent("rich-text-state", {detail: {undo, redo}}));
     }
 }

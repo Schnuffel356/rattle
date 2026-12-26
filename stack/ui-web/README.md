@@ -170,6 +170,8 @@ editor. [The example](examples/rich_text.rs) connects two documents to
 - Give each model an empty `<rattle-rich-text>` with its own `id`,
   `aria-label`, and `data-on-rich-text` handler. Keep the slot childless in
   every app view. The module manages its editable children in the light DOM.
+  The slot forwards key, pointer, mouse and focus events to the app. App
+  handlers can cancel a forwarded event to prevent its edit or shortcut.
   Set `white-space: pre-wrap` on the editable child to display typed spaces.
 - Pass the handler's JSON string to `ui_primitives::rich_text::browser::receive`.
   Emit its block delta as `rich-text-patch` with the slot id, directed
@@ -190,7 +192,10 @@ The editor supports typing, native caret motion and selection, Enter and
 Shift+Enter, deletion, copy, cut, and model undo and redo. It accepts a
 native correction when it can read it as a plain replacement of one text
 node. Browser paste, input methods and drag editing are pending. Paste and
-drop are blocked, and a temporary composition is discarded when it ends.
+drop are blocked. Everything that arrives by composition is thrown away,
+including Chinese or Japanese input, accents by dead key (´ then e), and
+nearly all typing on Android. Wait for input method support before shipping
+the editor for those uses.
 
 ## The user's languages
 
