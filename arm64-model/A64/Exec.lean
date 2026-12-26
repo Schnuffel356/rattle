@@ -354,6 +354,12 @@ def exec (s : State) (i : Instr) : State :=
   | .fminnm double rd rn rm => float2 s double rd rn rm fun t => t.preferNumber t.min
   | .fmadd double rd rn rm ra =>
     float2 s double rd rn rm fun t => t.mulAdd (readFloat s (widthOf double) ra)
+  | .fmsub double rd rn rm ra =>
+    float2 s double rd rn rm fun t x y =>
+      t.mulAdd (readFloat s (widthOf double) ra) (t.negate x) y
+  | .fnmadd double rd rn rm ra =>
+    float2 s double rd rn rm fun t x y =>
+      t.mulAdd (t.negate (readFloat s (widthOf double) ra)) (t.negate x) y
   | .fabs double rd rn => float1 s double rd rn Format.magnitude
   | .fneg double rd rn => float1 s double rd rn Format.negate
   | .fsqrt double rd rn => float1 s double rd rn Format.sqrt

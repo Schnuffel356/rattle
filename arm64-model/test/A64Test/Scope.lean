@@ -34,8 +34,7 @@ theorem csnegIsNone : decode 0xDA820420 = none := by decide -- csneg x0, x1, x2,
 theorem svcIsNone : decode 0xD4000001 = none := by decide -- svc #0
 theorem faddHalfIsNone : decode 0x1EE32841 = none := by decide -- fadd h1, h2, h3
 theorem faddLanesIsNone : decode 0x4E63D441 = none := by decide -- fadd v1.2d, v2.2d, v3.2d
-theorem fnmaddIsNone : decode 0x1F631041 = none := by decide -- fnmadd d1, d2, d3, d4
-theorem fmsubIsNone : decode 0x1F439041 = none := by decide -- fmsub d1, d2, d3, d4
+theorem fnmsubIsNone : decode 0x1F639041 = none := by decide -- fnmsub d1, d2, d3, d4
 theorem fcselIsNone : decode 0x1E630C41 = none := by decide -- fcsel d1, d2, d3, eq
 theorem fcmpeIsNone : decode 0x1E622030 = none := by decide -- fcmpe d1, d2
 theorem fcmpZeroIsNone : decode 0x1E602028 = none := by decide -- fcmp d1, #0.0
