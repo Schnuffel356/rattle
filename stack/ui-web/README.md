@@ -212,6 +212,12 @@ replayed early edits, it sends one `window-change`, and the app reports the
 browser's values. [The panes example](examples/panes.rs) corrects its layout
 in place this way, without waiting for a resize.
 
+Ship `ui.js` and the Wasm app from the same build. The host now calls
+`ui_environment` instead of `ui_window`. If a browser loads one file from
+each version, the app gets no window updates and can keep the server's
+layout even after a resize. Give both files versioned URLs and switch
+them together when deploying or rolling back.
+
 `environment()` is `None` outside a browser, and `report` then changes
 nothing.
 
