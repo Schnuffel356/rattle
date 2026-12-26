@@ -31,6 +31,7 @@ Each component is a plain state value, with a `key` method for the keyboard on t
 | [`src/virtual_list.rs`](src/virtual_list.rs) | A list of any length that builds only the rows near the visible part and the focused one; rows of different heights, measured as they show |
 | [`src/scroll_area.rs`](src/scroll_area.rs) | A part that scrolls, with a scroll bar to style: the thumb is dragged, a press beside it moves a page, and the area takes the keys |
 | [`src/pull_to_refresh.rs`](src/pull_to_refresh.rs) | A list that loads again when a finger pulls it down from its top, or by its button |
+| [`src/rating.rs`](src/rating.rs) | A star-rating radio group with arrow keys, and a read-only display with half stars |
 | [`src/resizable_panels.rs`](src/resizable_panels.rs) | Panels with dividers moved by dragging or the arrow keys, never below each panel's smallest size; another window size shares the room as before |
 | [`src/carousel.rs`](src/carousel.rs) | Slides that move on by themselves, but not under the pointer or focus, nor for people who ask for less motion; a slide the user goes to stays |
 | [`src/data_table.rs`](src/data_table.rs) | A table whose column names sort up, down and not at all, with a filter under each; equal rows keep their order, empty cells come last |
@@ -56,6 +57,23 @@ use ui_primitives::{switch::Switch, Key};
 let mut wifi = Switch::new(false);
 wifi.key(Key::Space);               // on
 let view = wifi.view("Wi-Fi")?;     // <button role="switch" aria-checked="true" data-state="on">Wi-Fi</button>
+```
+
+## Star ratings
+
+`Rating::new("Review rating", 5)` starts with no choice. The first star takes Tab until a star is chosen. To show a saved selection, call `press` with its zero-based star index before the first view. Arrows move focus and choose the next or previous star, wrapping at the ends. Space or Enter chooses the focused star. Pass a star's zero-based index to `press` on a click. `value` gives the chosen number of stars, starting at one. Render the view again and move focus to the item in the returned `Reply`.
+
+`RatingDisplay::new(5, 7)` shows 3.5 out of 5 stars with one accessible image label and no Tab stop. Its value is given in half-star units and capped at the maximum. Both constructors accept at most 255 stars and treat a maximum of zero as one. The marks are text glyphs. A renderer can style `data-part="star"` with the `empty`, `half`, and `full` states.
+
+Both views take `&Words` to name the rating in the user's language. The formatter receives the value in half-star units and the maximum in whole stars. For example, these English words label seven half stars on a five-star scale as "3.5 out of 5".
+
+```rust
+use ui_primitives::rating::{RatingDisplay, Words};
+
+let words = Words {
+    value: &|half_stars, max| format!("{} out of {max}", f32::from(half_stars) / 2.0),
+};
+let view = RatingDisplay::new(5, 7).view(&words)?;
 ```
 
 ## What the app does
