@@ -3,20 +3,27 @@
 
 -- Sequential vector addition over the model's nonnegative whole-number floats.
 
+unfoldable from PTXModel.Interp use InterpComputes
 from PTXModel.Memory use Memory, byteIndex, loadCell, loadF32, storeCell, storeF32
 unfoldable from PTXModel.Memory use MemoryComputes
-unfoldable from PTXModel.Interp use InterpComputes
 from PTXModel.Syntax use fadd
 unfoldable from PTXModel.Syntax use SyntaxComputes
-from PTXModel.VectorAdd use runThread, runVectorAdd, vectorAddCode
+from PTXModel.VectorAdd use runThread, runThreads, runVectorAdd, vectorAddCode
 unfoldable from PTXModel.VectorAdd use VectorAddComputes
-from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from native.Bool use leb-eq-false_iff, leb-eq-true_iff
-from native.List use get_or, length, set
-from native.Nat use mul-div_cancel, mul-mod_left, suc-add, zero-add
-from std.List use List, Memᴰ, zip_with, [], ◌++◌, ◌∷◌
+from native.Decide use dec_lt, ℕ_discrete
+from native.List use
+    ext_get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set, length-zip_with, set
+from native.Nat use
+    add-zero, div-add-mod', div-eq_of_lt, div-lt_iff_lt-mul, min-eq_left, mod-eq_of_lt, mod-lt,
+    mul-add-div_right, mul-add-mod_self_right, mul-div_cancel, mul-le-mul_right, mul-mod_left,
+    suc-add, suc-mul, zero-add
+from std.List use List, Memᴰ, [], zip_with, ◌++◌, ◌∷◌
+from std.List.Memᴰ use cases_cons, not-nil
+from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- The cell layout is a, b, output, then any trailing padding.
 abbrev pub vector-memory : List ℕ → List ℕ → List ℕ → List ℕ → Memory
@@ -36,25 +43,28 @@ FitsAddresses n = 12 * n ≤ 4294967296
 -- The order is the order of the given list. Repeated and padded indices are allowed.
 abbrev pub VectorAddCorrect : Type 0
 VectorAddCorrect =
-    (a b out padding threads : List ℕ) →
-    length b ≡ length a → length out ≡ length a →
-    FitsAddresses (length a) → Covers threads (length a) →
-    runVectorAdd threads (length a) (vector-memory a b out padding) 12 ≡
-      some (vector-result a b padding)
+    (a b out padding threads : List ℕ)
+    → length b ≡ length a
+    → length out ≡ length a
+    → FitsAddresses (length a)
+    → Covers threads (length a)
+    → runVectorAdd threads (length a) (vector-memory a b out padding) 12
+      ≡ some (vector-result a b padding)
 
-example-empty : runVectorAdd [ 0, 1 ] 0 (vector-memory [] [] [] [ 77 ]) 12 ≡
-    some (vector-result [] [] [ 77 ])
+example-empty :
+    runVectorAdd [ 0, 1 ] 0 (vector-memory [] [] [] [ 77 ]) 12 ≡ some (vector-result [] [] [ 77 ])
 unfolding SyntaxComputes MemoryComputes InterpComputes VectorAddComputes zip_with
 example-empty = refl
 
-example-single : runVectorAdd [ 0 ] 1 (vector-memory [ 16777216 ] [ 1 ] [ 0 ] [ 77 ]) 12 ≡
-    some (vector-result [ 16777216 ] [ 1 ] [ 77 ])
+example-single :
+    runVectorAdd [ 0 ] 1 (vector-memory [ 16777216 ] [ 1 ] [ 0 ] [ 77 ]) 12
+    ≡ some (vector-result [ 16777216 ] [ 1 ] [ 77 ])
 unfolding SyntaxComputes MemoryComputes InterpComputes VectorAddComputes zip_with
 example-single = refl
 
-example-reordered : runVectorAdd [ 2, 4, 0, 2, 1 ] 3
-    (vector-memory [ 1, 2, 3 ] [ 4, 5, 6 ] [ 0, 0, 0 ] [ 77 ]) 12 ≡
-    some (vector-result [ 1, 2, 3 ] [ 4, 5, 6 ] [ 77 ])
+example-reordered :
+    runVectorAdd [ 2, 4, 0, 2, 1 ] 3 (vector-memory [ 1, 2, 3 ] [ 4, 5, 6 ] [ 0, 0, 0 ] [ 77 ]) 12
+    ≡ some (vector-result [ 1, 2, 3 ] [ 4, 5, 6 ] [ 77 ])
 unfolding SyntaxComputes MemoryComputes InterpComputes VectorAddComputes zip_with
 example-reordered = refl
 
@@ -67,49 +77,49 @@ load-at-cell : (mem : Memory) (i : ℕ) → loadF32 mem (i * 4) ≡ loadCell i m
 unfolding MemoryComputes
 load-at-cell mem i = rw (cell-address i) refl
 
-store-at-cell : (mem : Memory) (i v : ℕ) →
-    storeF32 mem (i * 4) v ≡ storeCell i v mem
+store-at-cell : (mem : Memory) (i v : ℕ) → storeF32 mem (i * 4) v ≡ storeCell i v mem
 unfolding MemoryComputes
 store-at-cell mem i v = rw (cell-address i) refl
 
-load-in : (xs tail : Memory) (i : ℕ) → i < length xs →
-    loadCell i (xs ++ tail) ≡ some (get_or xs i 0)
+load-in :
+    (xs tail : Memory) (i : ℕ) → i < length xs → loadCell i (xs ++ tail) ≡ some (get_or xs i 0)
 unfolding MemoryComputes
 load-in [] tail i h = absurd omega
 load-in (x ∷ xs) tail zero h = refl
 load-in (x ∷ xs) tail (suc i) h = load-in xs tail i omega
 
-load-after : (prefix rest : Memory) (i : ℕ) →
-    loadCell (length prefix + i) (prefix ++ rest) ≡ loadCell i rest
+load-after :
+    (prefix rest : Memory) (i : ℕ) → loadCell (length prefix + i) (prefix ++ rest) ≡ loadCell i rest
 unfolding MemoryComputes
 load-after [] rest i = rw (zero-add i) refl
 load-after (x ∷ xs) rest i = rw (suc-add (length xs) i) (load-after xs rest i)
 
-store-in : (xs tail : Memory) (i v : ℕ) → i < length xs →
-    storeCell i v (xs ++ tail) ≡ some (set xs i v ++ tail)
+store-in : (xs tail : Memory) (i v : ℕ)
+    → i < length xs
+    → storeCell i v (xs ++ tail) ≡ some (set xs i v ++ tail)
 unfolding MemoryComputes
 store-in [] tail i v h = absurd omega
 store-in (x ∷ xs) tail zero v h = refl
 store-in (x ∷ xs) tail (suc i) v h = rw (store-in xs tail i v omega) refl
 
-store-after : (prefix rest next : Memory) (i v : ℕ) →
-    storeCell i v rest ≡ some next →
-    storeCell (length prefix + i) v (prefix ++ rest) ≡ some (prefix ++ next)
+store-after : (prefix rest next : Memory) (i v : ℕ)
+    → storeCell i v rest ≡ some next
+    → storeCell (length prefix + i) v (prefix ++ rest) ≡ some (prefix ++ next)
 unfolding MemoryComputes
 store-after [] rest next i v h = rw (zero-add i) h
 store-after (x ∷ xs) rest next i v h =
     rw (suc-add (length xs) i, store-after xs rest next i v h) refl
 
-thread-past-end : (n i : ℕ) (mem : Memory) → n ≤ i →
-    runThread vectorAddCode n i mem 12 ≡ some mem
+thread-past-end : (n i : ℕ) (mem : Memory) → n ≤ i → runThread vectorAddCode n i mem 12 ≡ some mem
 unfolding VectorAddComputes InterpComputes SyntaxComputes
 thread-past-end n i mem h = rw ((leb-eq-true_iff n i).1 h) refl
 
-thread-body : (n i : ℕ) (mem next : Memory) (x y : ℕ) → i < n →
-    loadF32 mem (i * 4) ≡ some x →
-    loadF32 mem (n * 4 + i * 4) ≡ some y →
-    storeF32 mem (n * 8 + i * 4) (fadd x y) ≡ some next →
-    runThread vectorAddCode n i mem 12 ≡ some next
+thread-body : (n i : ℕ) (mem next : Memory) (x y : ℕ)
+    → i < n
+    → loadF32 mem (i * 4) ≡ some x
+    → loadF32 mem (n * 4 + i * 4) ≡ some y
+    → storeF32 mem (n * 8 + i * 4) (fadd x y) ≡ some next
+    → runThread vectorAddCode n i mem 12 ≡ some next
 unfolding VectorAddComputes InterpComputes SyntaxComputes
 thread-body n i mem next x y h left right write =
     rw (zero-add (i * 4), (leb-eq-false_iff n i).1 h, left, right, write) refl
@@ -117,10 +127,12 @@ thread-body n i mem next x y h left right write =
 abbrev sum-at : (a b : List ℕ) (i : ℕ) → ℕ
 sum-at a b i = fadd (get_or a i 0) (get_or b i 0)
 
-thread-in-range : (a b out padding : Memory) (i : ℕ) →
-    length b ≡ length a → length out ≡ length a → i < length a →
-    runThread vectorAddCode (length a) i (vector-memory a b out padding) 12 ≡
-      some (vector-memory a b (set out i (sum-at a b i)) padding)
+thread-in-range : (a b out padding : Memory) (i : ℕ)
+    → length b ≡ length a
+    → length out ≡ length a
+    → i < length a
+    → runThread vectorAddCode (length a) i (vector-memory a b out padding) 12
+      ≡ some (vector-memory a b (set out i (sum-at a b i)) padding)
 thread-in-range a b out padding i b-size out-size h =
     let n = length a in
     let mem = vector-memory a b out padding in
@@ -129,12 +141,168 @@ thread-in-range a b out padding i b-size out-size h =
     let next = set out i v ++ padding in
     let right-address : n * 4 + i * 4 ≡ (n + i) * 4 = omega in
     let out-address : n * 8 + i * 4 ≡ (n + (length b + i)) * 4 = omega b-size in
-    thread-body n i mem (vector-memory a b (set out i v) padding)
-      (get_or a i 0) (get_or b i 0) h
+    thread-body n i mem (vector-memory a b (set out i v) padding) (get_or a i 0) (get_or b i 0) h
       (load-at-cell mem i ∙ load-in a (b ++ rest) i h)
-      (ap (loadF32 mem) right-address ∙ load-at-cell mem (n + i) ∙
-        load-after a (b ++ rest) i ∙ load-in b rest i (omega b-size))
-      (ap (λ address. storeF32 mem address v) out-address ∙
-        store-at-cell mem (n + (length b + i)) v ∙
-        store-after a (b ++ rest) (b ++ next) (length b + i) v
-          (store-after b rest next i v (store-in out padding i v (omega out-size))))
+      (ap (loadF32 mem) right-address
+        ∙ load-at-cell mem (n + i)
+        ∙ load-after a (b ++ rest) i
+        ∙ load-in b rest i (omega b-size))
+      (ap (λ address. storeF32 mem address v) out-address
+        ∙ store-at-cell mem (n + (length b + i)) v
+        ∙ store-after a (b ++ rest) (b ++ next) (length b + i) v
+            (store-after b rest next i v (store-in out padding i v (omega out-size))))
+
+-- Every byte of each live thread's three cells fits in a 32-bit address.
+pub vector-add-addresses-fit : (n i : ℕ)
+    → FitsAddresses n
+    → i < n
+    → (i * 4 + 3 < 4294967296)
+      × ((n + i) * 4 + 3 < 4294967296)
+      × ((n + (n + i)) * 4 + 3 < 4294967296)
+vector-add-addresses-fit n i fits h = (omega, omega, omega)
+
+abbrev KnownSum : List ℕ → List ℕ → List ℕ → ℕ → Type 0
+KnownSum a b out i = get_or out i 0 ≡ sum-at a b i
+
+abbrev ReachedOrCorrect : List ℕ → List ℕ → List ℕ → List ℕ → ℕ → Type 0
+ReachedOrCorrect a b out threads i = Memᴰ i threads ⊎ KnownSum a b out i
+
+updated-known : (a b out threads : List ℕ) (i j : ℕ)
+    → i < length out
+    → ReachedOrCorrect a b out (i ∷ threads) j
+    → ReachedOrCorrect a b (set out i (sum-at a b i)) threads j
+updated-known a b out threads i j h before =
+    let v = sum-at a b i in
+    elim (ℕ_discrete i j) [
+      | yes same ↦ inr (
+          ap (λ k. get_or (set out i v) k 0) (sym same)
+          ∙ get_or-set_same out i v 0 h
+          ∙ ap (sum-at a b) same)
+      | no distinct ↦ elim before [
+        | inl visit ↦ elim (cases_cons visit) [
+          | inl same ↦ absurd (distinct (sym same))
+          | inr later ↦ inl later
+        ]
+        | inr old ↦ inr (get_or-set-ne out i j v 0 distinct ∙ old)
+      ]
+    ]
+
+skipped-known : (a b out threads : List ℕ) (i j : ℕ)
+    → length a ≤ i
+    → j < length a
+    → ReachedOrCorrect a b out (i ∷ threads) j
+    → ReachedOrCorrect a b out threads j
+skipped-known a b out threads i j past h before = elim before [
+  | inl visit ↦ elim (cases_cons visit) [ inl same ↦ absurd (omega same) | inr later ↦ inl later ]
+  | inr old ↦ inr old
+]
+
+-- A run preserves the layout and every correct cell, and sets each visited cell.
+abbrev Finished : List ℕ → List ℕ → List ℕ → List ℕ → List ℕ → Type 0
+Finished a b out padding threads =
+    (result : List ℕ) × (runThreads vectorAddCode threads (length a) (vector-memory a b out padding)
+        12
+      ≡ some (vector-memory a b result padding))
+    × (length result ≡ length out)
+    × ((i : ℕ) → i < length a → ReachedOrCorrect a b out threads i → KnownSum a b result i)
+
+continue-run : (a b out padding threads out' : List ℕ) (i : ℕ)
+    → runThread vectorAddCode (length a) i (vector-memory a b out padding) 12
+      ≡ some (vector-memory a b out' padding)
+    → length out' ≡ length out
+    → ((j : ℕ)
+        → j < length a
+        → ReachedOrCorrect a b out (i ∷ threads) j
+        → ReachedOrCorrect a b out' threads j)
+    → Finished a b out' padding threads
+    → Finished a b out padding (i ∷ threads)
+unfolding VectorAddComputes
+continue-run a b out padding threads out' i ran size move rest =
+    (rest.0, rw ran rest.1, rest.2 ∙ size, λ j bound known. rest.3 j bound (move j bound known))
+
+run-finished : (a b out padding threads : List ℕ)
+    → length b ≡ length a
+    → length out ≡ length a
+    → Finished a b out padding threads
+unfolding VectorAddComputes
+run-finished a b out padding [] b-size out-size = (out, refl, refl,
+    λ j bound known. elim known [ inl impossible ↦ absurd (not-nil impossible) | inr old ↦ old ])
+run-finished a b out padding (i ∷ threads) b-size out-size = elim (dec_lt i (length a)) [
+  | yes live ↦
+      let v = sum-at a b i in
+      let out' = set out i v in
+      let size = length-set out i v in
+      continue-run a b out padding threads out' i
+        (thread-in-range a b out padding i b-size out-size live) size
+        (λ j bound. updated-known a b out threads i j (omega out-size))
+        (run-finished a b out' padding threads b-size (size ∙ out-size))
+  | no dead ↦
+      let past : length a ≤ i = omega in
+      continue-run a b out padding threads out i
+        (thread-past-end (length a) i (vector-memory a b out padding) past) refl
+        (λ j bound. skipped-known a b out threads i j past bound)
+        (run-finished a b out padding threads b-size out-size)
+]
+
+zip-sum-at : (a b : List ℕ) (i : ℕ)
+    → i < length a
+    → i < length b
+    → get_or (zip_with fadd a b) i 0 ≡ sum-at a b i
+unfolding zip_with
+zip-sum-at [] b i ha hb = absurd omega
+zip-sum-at (x ∷ xs) [] i ha hb = absurd omega
+zip-sum-at (x ∷ xs) (y ∷ ys) zero ha hb = refl
+zip-sum-at (x ∷ xs) (y ∷ ys) (suc i) ha hb = zip-sum-at xs ys i omega omega
+
+pub vector-add-correct : VectorAddCorrect
+unfolding VectorAddComputes
+vector-add-correct a b out padding threads b-size out-size fits covers =
+    let ran = run-finished a b out padding threads b-size out-size in
+    let sums = zip_with fadd a b in
+    let final-size = ran.2 ∙ out-size in
+    let sums-size = length-zip_with fadd a b ∙ min-eq_left (omega b-size) in
+    let exact = ext_get_or 0 ran.0 sums (final-size ∙ sym sums-size) λ i h.
+      let in-a : i < length a = omega final-size in
+      ran.3 i in-a (inl (covers i in-a)) ∙ sym (zip-sum-at a b i in-a (omega b-size)) in
+    ran.1 ∙ ap (λ result. some (vector-memory a b result padding)) exact
+
+-- The ordinary ceiling division covers the input, including zero length.
+pub ceiling-grid-covers : (n width : ℕ) → 0 < width → n ≤ ((n + width - 1) / width) * width
+ceiling-grid-covers n width positive =
+    let numerator = n + width - 1 in omega (div-add-mod' numerator width, mod-lt numerator positive)
+
+-- Every index below the covered length comes from a block and lane in the grid.
+pub covering-grid-index : (blocks width n i : ℕ)
+    → 0 < width
+    → n ≤ blocks * width
+    → i < n
+    → (i / width < blocks) × (i % width < width) × ((i / width) * width + i % width ≡ i)
+covering-grid-index blocks width n i positive covered live =
+    let in-grid : i < blocks * width = omega (covered, live) in
+    ((div-lt_iff_lt-mul positive).1 in-grid, mod-lt i positive, div-add-mod' i width)
+
+-- A linear index identifies at most one block/lane pair when both lanes fit.
+pub grid-index-injective : (width g t g' t' : ℕ)
+    → 0 < width
+    → t < width
+    → t' < width
+    → g * width + t ≡ g' * width + t'
+    → (g ≡ g') × (t ≡ t')
+grid-index-injective width g t g' t' positive ht ht' same =
+    let quotient : (block lane : ℕ) → lane < width → (block * width + lane) / width ≡ block =
+      λ block lane bound.
+        rw (mul-add-div_right positive block lane, div-eq_of_lt bound, add-zero block) refl in
+    (sym (quotient g t ht) ∙ ap (λ i. i / width) same ∙ quotient g' t' ht',
+      sym (mul-add-mod_self_right g width t ∙ mod-eq_of_lt ht)
+        ∙ ap (λ i. i % width) same
+        ∙ mul-add-mod_self_right g' width t'
+        ∙ mod-eq_of_lt ht')
+
+-- The ordinary grid dimensions also bound each thread's linear index.
+pub grid-index-fits : (blocks width g t : ℕ)
+    → blocks * width ≤ 4294967296
+    → g < blocks
+    → t < width
+    → g * width + t < 4294967296
+grid-index-fits blocks width g t fits block-in lane-in =
+    omega (mul-le-mul_right width block-in, suc-mul g width)

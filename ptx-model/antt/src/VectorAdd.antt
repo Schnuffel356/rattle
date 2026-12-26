@@ -57,7 +57,7 @@ runThread code countN indexN mem fuel =
     runMemory code state fuel
 
 -- Compose threads sequentially, threading their shared global memory through the run.
-runThreads : List Instr → List ℕ → ℕ → Memory → ℕ → Option Memory
+pub runThreads : List Instr → List ℕ → ℕ → Memory → ℕ → Option Memory
 runThreads code [] countN mem fuel = some mem
 runThreads code (indexN ∷ rest) countN mem fuel = elim (runThread code countN indexN mem fuel) [
   | none ↦ none

@@ -17,6 +17,7 @@ require those files to be present.
 | `src/Interp.antt` | `PTXModel/Interp.lean` | `State`, `step`, fuel-bounded `run` |
 | `src/VectorAdd.antt` | `PTXModel/VectorAdd.lean` | The vector-add kernel and thread composition |
 | `src/Tests.antt` | `PTXModel/Tests.lean` | Checked examples |
+| `src/VectorAddProof.antt` | | Sequential vector-add correctness |
 
 ## Design notes
 
@@ -89,9 +90,18 @@ All five tests in `src/Tests.antt` are proved with `refl` and the public
   `MemoryComputes`, `InterpComputes`, and `VectorAddComputes`, including both
   executions at fuel 32.
 
-With the standard-library links resolved, both `antt check src` and
-`antt check --no-cache src` pass: 49 declarations admitted, 0 rejected, and
-0 holes. No test remains a hole or is documented as unverified.
+## Vector-add correctness
+
+`vector-add-correct` checks the sequential interpreter for every covered
+length that fits three contiguous vectors in 32-bit byte addresses. The two
+inputs and initial output must have the same length. Each in-range index
+must occur in the thread list. The theorem allows zero length, repeated
+indices, any order of that list, and threads past the end.
+
+The expected memory contains the original inputs, their pointwise `fadd`
+sums, and the original padding. The claim uses the model's nonnegative,
+whole-number floats and its natural-number arithmetic. It concerns the
+included vector-add program and the sequential interpreter.
 
 ## Native computation and semantic limits
 
