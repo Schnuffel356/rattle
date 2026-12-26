@@ -4,6 +4,8 @@ document: MISTAKES
 enforcement:
   a-check-ran-a-file-nobody-owns:
   - test:.github/scripts/test_tree_checks.py::test_every_file_a_check_runs_has_an_owner
+  a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
+  - test:rattle/compiler/backend/tests/pause/src/tests.rt::flat_pauses
   a-proof-not-tried-was-called-failed:
   - test:.github/scripts/test_prove_crates.py::test_a_program_is_proved_by_its_verdict
   - test:.github/scripts/test_prove_crates.py::test_a_proof_that_was_not_tried_is_not_called_failed
@@ -436,6 +438,10 @@ lessons:
     cause: A check of the whole tree ran a program that CODEOWNERS gave no owner, so a change of it needed no person to read it
     prevention: Every program that a check runs has an owner, held by a test over the list of checks
     guards: [.github/scripts/test_tree_checks.py in the repo checks job]
+  a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
+    cause: '#1949 added a field to the options of the passes. One test crate built the struct field by field, and only the on-demand bootstrap run compiles it, so main carried the error from 25 Dec 2026 and every later bootstrap proof failed after hours on it (#1670)'
+    prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
+    guards: [rattle/compiler/backend/tests/pause/src/tests.rt]
   a-proof-not-tried-was-called-failed:
     cause: prove_crates.py gave every crate to a theorem_test, which takes only a library, so Bazel stopped at the program compiler/cli/verified before it proved anything, and the report said that its proof had failed (24 Dec 2026)
     prevention: Call a proof failed only when a step of that crate's own proof failed, and everything else that stops the build not tried, with Bazel's reason; prove a program by its verdict
