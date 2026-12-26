@@ -61,7 +61,8 @@ fn the_rating_is_a_named_radio_group_with_one_tab_stop() {
 }
 
 #[test]
-fn space_checks_the_focused_star_and_pressing_it_again_keeps_it_checked() {
+fn space_or_enter_checks_the_focused_star_and_pressing_it_again_keeps_it_checked() {
+    assert_eq!(Rating::new("Rating", 5).key(Key::Enter), chose(0));
     let mut rating = Rating::new("Rating", 5);
     assert_eq!(rating.key(Key::Tab), Reply::default());
     assert_eq!(rating.key(Key::BackTab), Reply::default());
