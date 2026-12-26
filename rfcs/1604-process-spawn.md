@@ -1,10 +1,10 @@
 - Start date: 2026-12-24
-- RFC PR: (fill in after opening)
+- RFC PR: #1604
 - Tracking issue: #237
 
 # Summary
 
-A proved Rattle program starts another program, waits for it and stops it, as with Rust's `std::process::Command`. A routine of the runtime does the work: the child never runs code that our compiler produced, so the backend's theorem still speaks about one process. MIR gets three requests: start a program, wait for an own child, and kill an own child. The maintainers settled this shape in [#237](https://github.com/openrattleorg/rattle/issues/237#issuecomment-8012520537); this note says what it asks of the logic, the runtime, the proof and `std`. No code comes before it is accepted.
+A proved Rattle program starts another program, waits for it and stops it, as with Rust's `std::process::Command`. A routine of the runtime does the work: the child never runs code that our compiler produced, so the backend's theorem still speaks about one process. MIR gets three requests: start a program, wait for an own child, and kill an own child. The maintainers settled this shape in [#237](https://github.com/openrattleorg/rattle/issues/237#issuecomment-8012520537); this note says what it asks of the logic, the runtime, the proof and `std`.
 
 Much of it comes from [a draft by @simnJS](https://github.com/simnJS/rattle/blob/rfc-process-spawn/rfcs/0000-process-spawn.md), which compares seven designs and argues for this one, with each point cited. What is quoted below without another source is from there.
 
@@ -143,16 +143,17 @@ Four points need the reader's eye:
 
 # Unresolved questions
 
-To settle here:
+Settled when this was accepted:
 
-1. The names `start_program`, `wait_child` and `kill_child`. `spawn` already means a thread.
-2. May the routine change `SIGCHLD`'s action and mask for the whole process at the first start, as proposed, or should it refuse to start when it finds them changed?
+- The names are `start_program`, `wait_child` and `kill_child`. `spawn` already means a thread.
+- The routine gives `SIGCHLD` its default action and unblocks it for the whole process at the first start. Refusing to start would make a program fail only because of who launched it, and nothing in `std` can subscribe to that signal.
 
-Can wait for the implementation:
+Left for the implementation:
 
-3. Whether the child's small stack comes from `std` with the other room, or from the calling thread's own.
-4. Whether `Command::exec`, which replaces the program itself, is wanted. It would need a new `Status`, so it is left out here.
+1. Whether the child's small stack comes from `std` with the other room, or from the calling thread's own.
+2. Whether `Command::exec`, which replaces the program itself, is wanted. It would need a new `Status`, so it is left out here.
 
 # Revisions
 
 - 2026-12-24: first draft. The design and the comparison follow @simnJS's draft of 2026-12-20. New here: waiting and killing as routines of the runtime that ask Linux whether the number is a child, and the handling of `SIGCHLD`.
+- 2026-12-26: accepted. The names and the handling of `SIGCHLD` are settled as proposed.
