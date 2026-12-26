@@ -82,6 +82,9 @@ impl OtpField {
                     .attr_if(self.characters == Characters::Digits, "inputmode", "numeric")
                     // A formatting character must not use up a slot on paste.
                     .attr("value", &self.text)
+                    // A refused character changes nothing here, so the renderer
+                    // has to be told to put this value back.
+                    .attr("data-ui-field", "")
                     .build(),
             )
             .child(Part::new("span", "slots").attr("aria-hidden", "true").children(slots).build())

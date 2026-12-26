@@ -64,6 +64,8 @@ fn only_the_real_named_text_box_is_in_the_accessibility_tree() {
     assert_eq!(attr(&shown, &input.path, "inputmode").as_deref(), Some("numeric"));
     assert_eq!(attr(&shown, &input.path, "value").as_deref(), Some("12"));
     assert_eq!(attr(&shown, &input.path, "maxlength"), None);
+    // After a refused character the renderer puts the field's own text back.
+    assert_eq!(attr(&shown, &input.path, "data-ui-field").as_deref(), Some(""));
     assert_eq!(focus_order(&shown), [input.path.clone()]);
     let boxes = vec![2];
     assert!(tree(&shown).children.iter().all(|child| !child.path.starts_with(&boxes)));

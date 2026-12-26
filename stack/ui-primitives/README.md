@@ -87,7 +87,7 @@ The components hold state and markup; the app passes them what happened. For tho
 
 Pass the browser's whole input value to `type_text`, including for autofill. If the renderer knows the selection and the replacement text, use `replace` so a paste in the middle keeps the unselected suffix. An overlong edit fills only the available slots, and a nonempty edit with no allowed characters leaves the input alone. Backspace can use the native input, or call `replace` with the deleted range and empty text. Both methods return true only when an incomplete code becomes full. Read `text` and submit it from the app.
 
-Give `view` the field label in the app's language. Style `data-part="slots"` and its `slot` children to draw boxes. Keep the native input focusable and give it a visible focus indication when drawing the slots over it. The field sets `autocomplete="one-time-code"`, with no native length limit so the browser passes an uncut paste. Browser support for filling codes depends on the platform. The renderer owns the caret, selection and input listeners.
+Give `view` the field label in the app's language. Style `data-part="slots"` and its `slot` children to draw boxes. Keep the native input focusable and give it a visible focus indication when drawing the slots over it. The field sets `autocomplete="one-time-code"`, with no native length limit so the browser passes an uncut paste. Browser support for filling codes depends on the platform. The renderer owns the caret, selection and input listeners. When an edit is refused, the text on the screen goes back to `text`: in [`ui-web`](../ui-web/README.md) the input's `data-ui-field` does that, and a renderer of your own has to do the same.
 
 ## Rich text
 
