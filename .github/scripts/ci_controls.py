@@ -587,6 +587,9 @@ CONTROLS = [
     ("scripts/tree_checks.py", 'tree = git("merge-tree", "--write-tree", "--name-only", "--no-messages", base, head, cwd=root).split()[0]',
      'tree = git("rev-parse", head + "^{tree}", cwd=root)', "test_tree_checks.Merged",
      ("test_two_changes_that_are_green_apart_fail_together", "test_a_conflict_is_no_pass")),
+    # An old pull request is compared with the main it last saw (MISTAKES.yaml old-base-blamed-the-change-for-main).
+    ("scripts/tree_checks.py", '    return parents[0] if older.returncode == 0 else base\n', '    return base\n',
+     "test_tree_checks.Merged", "test_a_pull_request_is_compared_with_the_main_it_is_merged_with"),
     # A head that nobody reviewed runs its own scripts in the merge bot.
     ("scripts/tree_checks.py", '        if not reviewed:\n', '        if False:\n',
      "test_tree_checks.Merged", ("test_only_a_reviewed_head_runs_its_own_scripts", "test_only_a_reviewed_head_brings_the_code_its_scripts_load")),
