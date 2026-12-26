@@ -1,6 +1,8 @@
 """Unit tests for how ci_controls.py reads a finished test run."""
 
+import pathlib
 import subprocess
+import tempfile
 import unittest
 
 import ci_controls as C
@@ -32,6 +34,19 @@ class Verdict(unittest.TestCase):
         self.assertEqual(C.touched(rows, {".github/scripts/test_b.py"}, rows), rows[1:2])
         self.assertEqual(C.touched(rows, {".github/scripts/ci_controls.py"}, rows[:3]), rows[3:])
         self.assertEqual(C.touched(rows, set(), []), rows)
+
+    def test_a_renamed_file_counts_under_its_old_name_too(self):
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*args):
+                subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "core.hooksPath=/dev/null",
+                                *args], cwd=folder, check=True, capture_output=True)
+            git("init", "-q")
+            (pathlib.Path(folder) / "old.py").write_text("x = 1\n" * 20, encoding="utf-8")
+            git("add", "old.py")
+            git("commit", "-qm", "one")
+            git("mv", "old.py", "new.py")
+            git("commit", "-qm", "two")
+            self.assertEqual(C.changed("HEAD~1", folder), {"old.py", "new.py"})
 
 
 if __name__ == "__main__":

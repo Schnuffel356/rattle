@@ -889,6 +889,12 @@ CONTROLS = [
     # A fork's commit is stored as if a branch of this repository held it.
     ("../tools/maintainer/land-queue.py", "head:refs/pull/{number}/head", "head:refs/remotes/origin/pull/{number}",
      "test_land_queue", "test_a_forks_commit_is_never_stored_as_a_branch_of_ours"),
+    # One landing that waits for a check keeps every later pull request waiting.
+    ("../tools/maintainer/land-queue.py", "limit=LANDING)", "limit=None)",
+     "test_land_queue", "test_a_landing_that_waits_too_long_is_left_for_the_next_pass"),
+    # A report without --land starts proof runs, or calls an unproved change ready.
+    ("../tools/maintainer/land-queue.py", "if wanted and not start:", "if False:",
+     "test_land_queue", "test_a_missing_proof_is_named_without_land_and_not_started"),
     # A pull request that waits for its checks is landed all the same.
     ("../tools/maintainer/land-queue.py", 'waits_for_a_person(pull) or waits_for_ci(checks(pull["headRefOid"]))', "waits_for_a_person(pull)",
      "test_land_queue", "test_a_pull_request_that_waits_never_holds_a_ready_one"),
@@ -1182,6 +1188,12 @@ def touched(controls, files, known):
             or f".github/scripts/{row[3].split('.')[0]}.py" in files]
 
 
+def changed(rev, root=ROOT):
+    """The files that differ between the commit and HEAD. A renamed file counts under both of its names."""
+    return set(subprocess.run(["git", "diff", "--no-renames", "--name-only", rev, "HEAD"], cwd=root, check=True,
+                              capture_output=True, text=True).stdout.splitlines())
+
+
 def rows_at(rev):
     """The controls as the commit has them. None at all if it can't be read, so every control runs."""
     said = subprocess.run(["git", "show", f"{rev}:.github/scripts/ci_controls.py"], cwd=ROOT, capture_output=True, text=True)
@@ -1196,9 +1208,7 @@ def main(argv):
     controls = CONTROLS
     if argv[:1] == ["--changed"]:
         rev, = argv[1:]
-        files = subprocess.run(["git", "diff", "--name-only", rev, "HEAD"], cwd=ROOT, check=True, capture_output=True,
-                               text=True).stdout.splitlines()
-        controls = touched(CONTROLS, set(files), rows_at(rev))
+        controls = touched(CONTROLS, changed(rev), rows_at(rev))
     if "--list" in argv:
         for rel, _, _, module, test in CONTROLS:
             print(f"{rel}: {module}.{names(test)}")

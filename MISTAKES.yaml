@@ -193,6 +193,7 @@ enforcement:
   landing-lived-in-a-session:
   - test:.github/scripts/test_land_queue.py::test_a_pull_request_that_waits_never_holds_a_ready_one
   - test:.github/scripts/test_land_queue.py::test_every_landing_goes_through_land_pr
+  - test:.github/scripts/test_land_queue.py::test_a_landing_that_waits_too_long_is_left_for_the_next_pass
   - gate:.github/scripts/ci_controls.py
   landing-queue-took-a-part-for-the-whole:
   - test:.github/scripts/test_land_queue.py::test_a_run_of_only_some_of_the_crates_does_not_stand_for_the_rest

@@ -6,6 +6,7 @@ import importlib.util
 import json
 import pathlib
 import subprocess
+import time
 import unittest
 
 PATH = pathlib.Path(__file__).resolve().parents[2] / "tools/maintainer/land-queue.py"
@@ -34,7 +35,7 @@ class FakeClone:
     def __init__(self, unproved=(), refused=()):
         self.unproved, self.refused, self.landed = unproved, refused, []
 
-    def proofs(self, pull):
+    def proofs(self, pull, start=False):
         return "proofs: started 1 proof run(s)" if pull["number"] in self.unproved else None
 
     def land(self, pull):
@@ -61,6 +62,30 @@ class LandQueue(unittest.TestCase):
         clone = FakeClone()
         self.assertEqual(queue.one_pass([pull()], clone, lambda head: GREEN)[0][2], "ready")
         self.assertEqual(clone.landed, [])
+
+    def test_a_missing_proof_is_named_without_land_and_not_started(self):
+        said, started = self.proofs([], start=False)
+        self.assertIn("1 proof run(s) to start", said)
+        self.assertEqual(started, [])
+        clone = FakeClone(unproved=[1])
+        self.assertIn("proofs", queue.one_pass([pull()], clone, lambda head: GREEN)[0][2])
+
+    def test_a_landing_that_waits_too_long_is_left_for_the_next_pass(self):
+        clone = queue.Clone("/")
+        begun = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            clone.run("sh", "-c", "sleep 30 & wait", limit=0.2)  # what it started ends with it, or its output stays open
+        self.assertLess(time.monotonic() - begun, 15)
+        limits = []
+
+        def run(*command, limit=None, **env):
+            limits.append(limit)
+            if limit:
+                raise subprocess.TimeoutExpired(command, limit)
+            return subprocess.CompletedProcess(command, 0, "")
+        clone.run, clone.proofs = run, lambda pull, start: None
+        self.assertIn("next pass", queue.one_pass([pull()], clone, lambda head: GREEN, land=True)[0][2])
+        self.assertEqual(limits[-1], queue.LANDING)
 
     def test_what_only_a_person_can_settle(self):
         thread = {"isResolved": False, "comments": {"nodes": [{"author": {"login": "asker"}}]}}
@@ -96,7 +121,7 @@ class LandQueue(unittest.TestCase):
         self.assertEqual([it["number"] for it in queue.open_pulls(ask)], [1, 2])
         self.assertEqual(len(asked), 2)
 
-    def proofs(self, runs, refused=None):
+    def proofs(self, runs, refused=None, start=True):
         """What proofs() says when landing_proofs.py misses a proof, and what it asked GitHub to start."""
         started = []
 
@@ -114,7 +139,7 @@ class LandQueue(unittest.TestCase):
                 f"-f commit={HEAD} -f crates=\"stack/a, stack/b\" --ref prove-{HEAD[:9]}%0A  gh repo delete {queue.REPO}")
         clone.run = lambda *command, **env: self.ran.append(command) or subprocess.CompletedProcess(
             command, int(command[0] == "python3"), text)
-        return clone.proofs(pull()), started
+        return clone.proofs(pull(), start), started
 
     def test_a_missing_proof_is_started_once(self):
         said, started = self.proofs([])

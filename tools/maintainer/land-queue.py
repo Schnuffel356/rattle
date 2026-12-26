@@ -26,12 +26,14 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 
 REPO = "openrattleorg/rattle"
 OWNER = "noler-projects"
 ACTIONS = 15368  # the GitHub Actions app
+LANDING = 20 * 60  # seconds one landing may take; land-pr.sh itself would wait hours for a check
 PARKED = {"hold", "do-not-merge", "blocked"}
 QUESTION = """query($owner: String!, $name: String!, $after: String) {
   repository(owner: $owner, name: $name) { pullRequests(states: OPEN, first: 25, after: $after) {
@@ -131,9 +133,16 @@ class Clone:
     def __init__(self, folder, ask=gh):
         self.folder, self.ask = folder, ask
 
-    def run(self, *command, **env):
-        return subprocess.run(command, cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              env={**os.environ, **env})
+    def run(self, *command, limit=None, **env):
+        """The command's end and all it said. After `limit` seconds it is stopped with everything it started."""
+        with subprocess.Popen(command, cwd=self.folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              env={**os.environ, **env}, start_new_session=limit is not None) as going:
+            try:
+                said, _ = going.communicate(timeout=limit)
+            except subprocess.TimeoutExpired:
+                os.killpg(going.pid, signal.SIGKILL)
+                raise
+        return subprocess.CompletedProcess(command, going.returncode, said)
 
     def fresh(self):
         """main as it is now, with nothing left of a landing that was stopped. The caller holds the lock."""
@@ -146,8 +155,8 @@ class Clone:
         for branch in self.run("git", "for-each-ref", "--format=%(refname:short)", "refs/heads/land-*").stdout.split():
             self.run("git", "branch", "-qD", branch)
 
-    def proofs(self, pull):
-        """What the change's proofs still lack, or None. Starts a run that nobody has started for this commit."""
+    def proofs(self, pull, start=False):
+        """What the change's proofs still lack, or None. With `start`, a run that nobody has started for this commit starts."""
         number, head = pull["number"], pull["headRefOid"]
         # Never under refs/remotes/origin: a fork's commit would then look like one on a branch of
         # this repository, and landing_proofs.py would leave out the branch that its run needs.
@@ -177,6 +186,8 @@ class Clone:
                 wanted.append(line)
             else:
                 met.update("going" if end == "" else "passed" if end == "success" else "failed" for end in ends)
+        if wanted and not start:
+            return f"proofs: {len(wanted)} proof run(s) to start"
         for line in (*(line for line in lines if wanted and BRANCH.fullmatch(line)), *wanted):
             try:
                 self.ask(*shlex.split(line)[1:])
@@ -192,9 +203,10 @@ class Clone:
         return "proofs: the runs passed and still do not count; read them"
 
     def land(self, pull):
-        """One landing, by land-pr.sh alone. None when it merged."""
+        """One landing, by land-pr.sh alone. None when it merged. One that still waits is left for the next pass."""
         self.fresh()
-        done = self.run("bash", "tools/maintainer/land-pr.sh", str(pull["number"]), "--reviewed", pull["headRefOid"])
+        done = self.run("bash", "tools/maintainer/land-pr.sh", str(pull["number"]), "--reviewed", pull["headRefOid"],
+                            limit=LANDING)
         if done.returncode == 0:
             return None
         return "not landed: " + (done.stdout.strip().splitlines() or ["no output"])[-1][:300]
@@ -206,10 +218,10 @@ def one_pass(pulls, clone, checks=checks, land=False):
     for pull in pulls:
         try:
             state = waits_for_a_person(pull) or waits_for_ci(checks(pull["headRefOid"]))
-            if state is None and not land:
-                state = "ready"
-            elif state is None:
-                state = clone.proofs(pull) or clone.land(pull) or "LANDED"
+            if state is None:
+                state = clone.proofs(pull, start=land) or ((clone.land(pull) or "LANDED") if land else "ready")
+        except subprocess.TimeoutExpired:
+            state = "ci: a check took too long; the next pass goes on"
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
             state = f"unread: {error}"
         rows.append((pull["number"], pull["title"], state))
