@@ -81,10 +81,18 @@ What comes after the `@` is checked for its form only. Whether the domain exists
 - **Address headers** also refuse every other control character but the tab, and a `,` or `<` that is not in quotes cannot add an address to `From`, `To` or `Cc`: each value is one address or an error.
 - **Command injection**: an SMTP address containing CR, LF, NUL, spaces or angle brackets is refused by `Client::send()`, even where a space, `<` or `>` stands in quotes and the address is a valid one. Any other text has to be an address, and what goes into the command is written from its parts.
 
+## Boundaries
+
+The boundary between the parts of a message has 16 bytes from the operating system's random source, so it cannot be predicted from other messages. It is still looked for in the attachments. When one of them has it, a number of 16 hexadecimal digits is added, one that follows it in none of them.
+
+- `build()` returns `MessageError::NoRandom` when the system gives no random bytes. There is no fallback. A message with one part has no boundary and does not ask for any.
+- `build_with_random(bytes)` takes the 16 bytes from you. Together with a `message_id` of your own it gives the same message every time, for tests.
+
 ## Limits
 
 - What is before the `@` has at most **64 bytes** and an address **254** (RFC 5321 §4.5.3.1: a path has 256 with its `<` and `>`). A name has at most **1000 bytes** and a list **10,000 addresses**: these two are this crate's own.
 - No line of a built message exceeds **998 bytes** (RFC 5322 §2.1.1). A header that cannot be folded within this limit is refused with `MessageError::LineTooLong`.
+- A boundary is at most **63 characters** (RFC 2046 §5.1.1 allows 70), whatever the attachments hold.
 - Quoted-printable lines wrap at **76 characters** with a soft break.
 - Base64 attachment lines wrap at **76 characters** (RFC 2045 §6.8).
 - Message headers longer than **78 characters**, or **76** with encoded-words, are folded at their white space (RFC 5322 §2.2.3, RFC 2047 §2), address lists after a comma where possible. The headers of an attachment are not folded.
@@ -133,13 +141,12 @@ if let Err(error) = client.quit() {
 - **Client certificates**, and `STARTTLS` "if the server has it": with `Options::tls` it is TLS or an error.
 - **Reading the clock** for a message: the `Date` header is given by the caller. (The clock is read for the validity of a certificate.)
 - **Message-ID**: when `message_id` is `None`, one is made from the time, the process id and a counter, with the domain of `From`. Set your own if you must find the message again.
-- **MIME boundary randomness**: boundaries are deterministic (`=_mail_alt_boundary_=`, `=_mail_mixed_boundary_=`) with underscores appended if they appear in the content. They are unique within the message but predictable across messages.
 - **Addresses that are not ASCII** (`jörg@example.com`): they need the extension SMTPUTF8 (RFC 6531). For a domain, give its `xn--` form. A name need not be ASCII: `build()` then writes it as encoded-words, without its quotes and escaping backslashes.
 - **Attachment content types**: `content_type` is written as given (after the injection checks), even when it is not ASCII. The caller is responsible for valid syntax.
 - **SMTP extensions** beyond `STARTTLS` and `AUTH PLAIN`: no `8BITMIME`, `SIZE`, `PIPELINING`, etc. The client sends `EHLO` and looks for `STARTTLS` alone in the reply. `AUTH PLAIN` is sent whether or not the server lists it.
 
 ## Tests
 
-`stack/test.sh mail`. They check the RFC 4648 base64 test vectors, addresses (names in quotes and with commas, lists, the place and the reason of more than a hundred mistakes, the limits, and that whatever is put into an address comes out as one address), base64 and quoted-printable wrapping, encoded-word limits and escaping, header folding, the message builder (required headers, MIME structure, injection refusal including attachment fields, line limits, boundary collisions), and the SMTP client against a fake server thread (full conversation, dot-stuffing, the DATA terminator, server error codes, address refusal, multiline replies, the AUTH PLAIN loopback rule).
+`stack/test.sh mail`. They check the RFC 4648 base64 test vectors, addresses (names in quotes and with commas, lists, the place and the reason of more than a hundred mistakes, the limits, and that whatever is put into an address comes out as one address), base64 and quoted-printable wrapping, encoded-word limits and escaping, header folding, the message builder (required headers, MIME structure, injection refusal including attachment fields, line limits, boundary collisions, random boundaries), and the SMTP client against a fake server thread (full conversation, dot-stuffing, the DATA terminator, server error codes, address refusal, multiline replies, the AUTH PLAIN loopback rule).
 
 For TLS the fake server speaks TLS 1.3 with `tls::ServerConnection` and certificates that the tests make. In both modes they check a whole message, a wrong name, an unknown root, no roots, a forged and an expired certificate, a server that answers the handshake in plain text, the clean end of `quit`, and when a password may be sent. For `STARTTLS` they check a server that does not list it, one that refuses it, a refusal before it, bytes after the `220`, that a refused `EHLO` inside TLS is not made good by the one from before, and a server that sends a byte now and then. `stack/controls.py mail` plants a bug in each of these guards and requires that its test fails.
