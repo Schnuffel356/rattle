@@ -5915,9 +5915,14 @@ class Compiler:
         # Keep Linux and Windows package layouts unchanged, including cross-host tooling.
         self.facade = self.exe.with_name("libantt_facade.dylib")
         # A partial extraction can be missing both the marker and the library.
-        if sys.platform == "darwin" and (self.exe.parent.name.casefold() == _MAC_PACKAGE
-                                         or self.facade.is_file() or self.exe.with_name("TARGET").is_file()):
-            self.target = "arm64-macos"
+        if sys.platform == "darwin":
+            folder = self.exe.parent
+            try:
+                named = folder.name.casefold() == _MAC_PACKAGE or folder.resolve().name.casefold() == _MAC_PACKAGE
+            except (OSError, RuntimeError) as e:
+                die("cannot resolve %s: %s" % (folder, e))
+            if named or self.facade.is_file() or (folder / "TARGET").is_file():
+                self.target = "arm64-macos"
 
     @property
     def macos(self):

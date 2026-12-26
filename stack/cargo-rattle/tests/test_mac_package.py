@@ -146,6 +146,23 @@ class MacPackage(Base):
         self.assertIn("libantt_facade.dylib", err)
         self.assertFalse(self.fake.calls)
 
+    def test_a_directory_alias_keeps_the_package_identity(self):
+        # Simulate the link on Windows too, where creating one can require privileges.
+        folder = self.project()
+        (self.compiler / "libantt_facade.dylib").unlink()
+        resolve = Path.resolve
+
+        def linked(path, *args, **kwargs):
+            if path == self.compiler:
+                return self.work / "rattle-aarch64-macos"
+            return resolve(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "resolve", linked):
+            code, _, err = self.build(folder)
+        self.assertNotEqual(code, 0)
+        self.assertIn("libantt_facade.dylib", err)
+        self.assertFalse(self.fake.calls)
+
     def test_download_requires_explicit_selection(self):
         downloads = Path.home() / "Downloads"
         downloads.mkdir(parents=True, exist_ok=True)
