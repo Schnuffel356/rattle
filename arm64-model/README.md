@@ -126,4 +126,9 @@ to where nothing is mapped. Plain loads and stores also go to unaligned
 addresses, and the atomic ones only to aligned ones. An instruction that this
 model does not have is not compared.
 
+The same model also runs [32 whole functions](test/hardware/README.md#replay-whole-functions)
+from A64 Crosscheck. A clean `lake build` replays 1,024 calls, including
+conditional branches and 32 nested calls. The `models` workflow runs this
+offline test whenever `arm64-model/` changes.
+
 A comparison with Sail-arm is not done yet. Tracked in #7.
