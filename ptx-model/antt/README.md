@@ -90,6 +90,10 @@ All five tests in `src/Tests.antt` are proved with `refl` and the public
   `MemoryComputes`, `InterpComputes`, and `VectorAddComputes`, including both
   executions at fuel 32.
 
+With the standard-library links resolved, both `antt check src` and
+`antt check --no-cache src` pass with 81 declarations admitted, 0 rejected,
+and 0 holes.
+
 ## Vector-add correctness
 
 `vector-add-correct` checks the sequential interpreter for every covered
@@ -97,6 +101,16 @@ length that fits three contiguous vectors in 32-bit byte addresses. The two
 inputs and initial output must have the same length. Each in-range index
 must occur in the thread list. The theorem allows zero length, repeated
 indices, any order of that list, and threads past the end.
+
+`vector-add-grid-correct` derives coverage for the ordered grid. For length
+`n` and a positive block width `w`, the grid has `(n + w - 1) / w` blocks.
+It runs all their linear thread indices in ascending order. Length zero
+gives an empty thread list. Both theorems use 12 steps of fuel per thread,
+including the final halt check.
+
+The model's natural-number addresses never wrap, so the proof holds
+without the 32-bit bound. The bound restricts the statement to layouts
+the real kernel can address without wrapping.
 
 The expected memory contains the original inputs, their pointwise `fadd`
 sums, and the original padding. The claim uses the model's nonnegative,

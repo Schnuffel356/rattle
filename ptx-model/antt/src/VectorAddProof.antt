@@ -10,18 +10,20 @@ from PTXModel.Syntax use fadd
 unfoldable from PTXModel.Syntax use SyntaxComputes
 from PTXModel.VectorAdd use runThread, runThreads, runVectorAdd, vectorAddCode
 unfoldable from PTXModel.VectorAdd use VectorAddComputes
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
 from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from native.Bridge use from_le⁻¹, from_ℕ, from_ℕ-to_ℕ, to_ℕ
 from native.Decide use dec_lt, ℕ_discrete
 from native.List use
     ext_get_or, get_or, get_or-set-ne, get_or-set_same, length, length-set, length-zip_with, set
 from native.Nat use
-    add-zero, div-add-mod', div-eq_of_lt, div-lt_iff_lt-mul, min-eq_left, mod-eq_of_lt, mod-lt,
-    mul-add-div_right, mul-add-mod_self_right, mul-div_cancel, mul-le-mul_right, mul-mod_left,
-    suc-add, suc-mul, zero-add
-from std.List use List, Memᴰ, [], zip_with, ◌++◌, ◌∷◌
+    div-add-mod', min-eq_left, mod-lt, mul-div_cancel, mul-mod_left, suc-add, zero-add
+use std.List as L
+from std.List use List, Memᴰ, [], get_elem-range, length-range, map, range, zip_with, ◌++◌, ◌∷◌
+use std.List.Memᴰ as Membership
 from std.List.Memᴰ use cases_cons, not-nil
 from std.Logic use inl, inr, ◌⊎◌
+use std.Nat as Unary
 from std.Option use some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -37,6 +39,8 @@ abbrev pub Covers : List ℕ → ℕ → Type 0
 Covers threads n = (i : ℕ) → i < n → Memᴰ i threads
 
 -- From address zero, the three vectors use twelve bytes per element.
+-- The model's natural-number addresses never wrap, so its proof needs no bound.
+-- This premise restricts the statement to layouts the real kernel can address.
 abbrev pub FitsAddresses : ℕ → Type 0
 FitsAddresses n = 12 * n ≤ 4294967296
 
@@ -152,15 +156,6 @@ thread-in-range a b out padding i b-size out-size h =
         ∙ store-after a (b ++ rest) (b ++ next) (length b + i) v
             (store-after b rest next i v (store-in out padding i v (omega out-size))))
 
--- Every byte of each live thread's three cells fits in a 32-bit address.
-pub vector-add-addresses-fit : (n i : ℕ)
-    → FitsAddresses n
-    → i < n
-    → (i * 4 + 3 < 4294967296)
-      × ((n + i) * 4 + 3 < 4294967296)
-      × ((n + (n + i)) * 4 + 3 < 4294967296)
-vector-add-addresses-fit n i fits h = (omega, omega, omega)
-
 abbrev KnownSum : List ℕ → List ℕ → List ℕ → ℕ → Type 0
 KnownSum a b out i = get_or out i 0 ≡ sum-at a b i
 
@@ -271,38 +266,32 @@ pub ceiling-grid-covers : (n width : ℕ) → 0 < width → n ≤ ((n + width - 
 ceiling-grid-covers n width positive =
     let numerator = n + width - 1 in omega (div-add-mod' numerator width, mod-lt numerator positive)
 
--- Every index below the covered length comes from a block and lane in the grid.
-pub covering-grid-index : (blocks width n i : ℕ)
-    → 0 < width
-    → n ≤ blocks * width
-    → i < n
-    → (i / width < blocks) × (i % width < width) × ((i / width) * width + i % width ≡ i)
-covering-grid-index blocks width n i positive covered live =
-    let in-grid : i < blocks * width = omega (covered, live) in
-    ((div-lt_iff_lt-mul positive).1 in-grid, mod-lt i positive, div-add-mod' i width)
+-- Flatten the ceiling-divided grid in order, starting at thread zero.
+abbrev pub grid-threads : ℕ → ℕ → List ℕ
+grid-threads n width = map from_ℕ (range (to_ℕ (((n + width - 1) / width) * width)))
 
--- A linear index identifies at most one block/lane pair when both lanes fit.
-pub grid-index-injective : (width g t g' t' : ℕ)
-    → 0 < width
-    → t < width
-    → t' < width
-    → g * width + t ≡ g' * width + t'
-    → (g ≡ g') × (t ≡ t')
-grid-index-injective width g t g' t' positive ht ht' same =
-    let quotient : (block lane : ℕ) → lane < width → (block * width + lane) / width ≡ block =
-      λ block lane bound.
-        rw (mul-add-div_right positive block lane, div-eq_of_lt bound, add-zero block) refl in
-    (sym (quotient g t ht) ∙ ap (λ i. i / width) same ∙ quotient g' t' ht',
-      sym (mul-add-mod_self_right g width t ∙ mod-eq_of_lt ht)
-        ∙ ap (λ i. i % width) same
-        ∙ mul-add-mod_self_right g' width t'
-        ∙ mod-eq_of_lt ht')
+ordered-range-covers : (count i : ℕ) → i < count → Memᴰ i (map from_ℕ (range (to_ℕ count)))
+ordered-range-covers count i live =
+    let j = to_ℕ i in
+    let indices = range (to_ℕ count) in
+    let bound : from_ℕ (Unary.suc j) ≤ from_ℕ (to_ℕ count) =
+      rw (from_ℕ-to_ℕ i, from_ℕ-to_ℕ count) live in
+    let in-range : Unary.◌<◌ j (L.length indices) =
+      rw (length-range {n = to_ℕ count}) (from_le⁻¹ (Unary.suc j) (to_ℕ count) bound) in
+    let member : Memᴰ j indices =
+      Membership.cast (sym (get_elem-range (to_ℕ count) in-range))
+        (Membership.of_get_elem indices j in-range) in
+    Membership.cast (sym (from_ℕ-to_ℕ i)) (Membership.map from_ℕ member)
 
--- The ordinary grid dimensions also bound each thread's linear index.
-pub grid-index-fits : (blocks width g t : ℕ)
-    → blocks * width ≤ 4294967296
-    → g < blocks
-    → t < width
-    → g * width + t < 4294967296
-grid-index-fits blocks width g t fits block-in lane-in =
-    omega (mul-le-mul_right width block-in, suc-mul g width)
+pub vector-add-grid-correct : (a b out padding : List ℕ) (width : ℕ)
+    → length b ≡ length a
+    → length out ≡ length a
+    → FitsAddresses (length a)
+    → 0 < width
+    → runVectorAdd (grid-threads (length a) width) (length a) (vector-memory a b out padding) 12
+      ≡ some (vector-result a b padding)
+vector-add-grid-correct a b out padding width b-size out-size fits positive =
+    let n = length a in
+    let covered = ceiling-grid-covers n width positive in
+    vector-add-correct a b out padding (grid-threads n width) b-size out-size fits
+      λ i live. ordered-range-covers (((n + width - 1) / width) * width) i (omega (live, covered))
