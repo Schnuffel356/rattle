@@ -253,6 +253,10 @@ const PHASES = ["pointerdown", "pointermove", "pointerup", "pointercancel"];
 const WAKE = 4;
 const LONG_PRESS = 500; // Milliseconds, as `gestures::LONG_PRESS`.
 
+// Runs the app's timers that are due. Not an event's name either.
+const TICK = "#tick";
+typed.set(TICK, [1 << 17, () => []]);
+
 // A page can make a `CustomEvent` with a standard name. Its data is its
 // detail, so it goes as a custom event.
 const isTyped = event => typed.has(event.type) && !(event instanceof CustomEvent);
@@ -458,11 +462,18 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         for (const type of PHASES.slice(1)) page[change](type, follow, true);
     }
 
+    // The app's timers go by the page's clock, and the page wakes the app when
+    // the next one is due. It asks once at the start; an app without timers is
+    // not woken again.
+    let alarm = 0;
+    const tellTime = () => app.ui_clock?.(performance.now());
+    const tick = () => deliver(TICK, host, {type: TICK});
+
     // True if the app was asked: an element on the way up listens.
     function deliver(type, target, event, pending, draft, call) {
         const names = type === CONTACT ? GESTURES : [type];
         const path = [];
-        let handled = false;
+        let handled = type === TICK;
         // event.target is retargeted at a shadow boundary. The component's
         // internal nodes have no indices in the app's tree.
         for (let node = target; node !== host; node = node.parentNode) {
@@ -499,9 +510,14 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
             } else {
                 input.set(payload, offset);
             }
-            const [stop, prevent, patches, out = [], queued = []] = frame(app.ui_event());
+            tellTime();
+            const [stop, prevent, patches, out = [], queued = [], wait] = frame(app.ui_event());
             emitted = out;
             scripts = queued;
+            if (wait !== undefined) {
+                clearTimeout(alarm);
+                if (wait !== null) alarm = setTimeout(tick, wait);
+            }
             // A gesture is not the browser's, and has nothing to stop.
             if (stop) event?.stopPropagation?.();
             if (prevent) event?.preventDefault?.();
@@ -611,6 +627,7 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         page.removeEventListener("selectionchange", handleSelection);
         followAll(host, "removeEventListener");
         clearTimeout(wake);
+        clearTimeout(alarm);
         listening.clear();
         view?.removeEventListener("languagechange", languagesChanged);
         view?.removeEventListener("resize", environmentChanged);
@@ -624,6 +641,7 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         // An app that gets its frames from another program has no such export.
         if (app.ui_languages) sendLanguages();
         if (app.ui_environment) tellEnvironment();
+        tellTime();
         const first = hydrate ? null : frame(app.ui_start());
         const root = hydrate ? null : build(host.ownerDocument, first, childSpace(host));
         if (!hydrate) release(host);
@@ -664,6 +682,9 @@ export function mount(host, app, {hydrate, report, emit, log, work} = {}) {
         }
         // Wasm already has the browser's values, but the restored Window still has the server's.
         if (hydrate && live && app.ui_environment) sayEnvironment();
+        // The first frame does not say when a timer it started is due. An app
+        // that takes no time has none.
+        if (live && app.ui_clock) tick();
     } catch (error) {
         if (live) unmount();
         else app.ui_stop();

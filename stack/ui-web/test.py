@@ -113,6 +113,9 @@ def run(directory):
     panes_client = directory / "panes.wasm"
     build(panes, panes_client)
     panes_wasm = base64.b64encode(panes_client.read_bytes()).decode()
+    stopwatch = directory / "stopwatch.wasm"
+    build(HERE / "examples/stopwatch.rs", stopwatch)
+    stopwatch_wasm = base64.b64encode(stopwatch.read_bytes()).decode()
     later = directory / "later.wasm"
     build(HERE / "examples/later.rs", later)
     later_wasm = base64.b64encode(later.read_bytes()).decode()
@@ -166,6 +169,8 @@ try {{
     the_app_speaks_the_browsers_languages(new WebAssembly.Module(languages));
     const panes = Uint8Array.from(atob("{panes_wasm}"), c => c.charCodeAt(0));
     the_app_follows_the_window_and_the_users_preferences(panesHost, new WebAssembly.Module(panes));
+    const stopwatch = Uint8Array.from(atob("{stopwatch_wasm}"), c => c.charCodeAt(0));
+    await timers_tick_and_stop(new WebAssembly.Module(stopwatch));
     const later = Uint8Array.from(atob("{later_wasm}"), c => c.charCodeAt(0));
     await a_waiting_handler_leaves_the_page_live(new WebAssembly.Module(later));
     document.body.textContent = "passed";
@@ -181,7 +186,7 @@ try {{
     dom = result.stdout.decode()
     if result.returncode or "<body>passed</body>" not in dom:
         raise SystemExit(dom[:500] + result.stderr.decode(errors="replace")[-500:])
-    print("counter, forms, patches, SVG, SVG integration points, nested dispatch, hydration, text boundaries, early edits, custom elements, scripts, replaced snippets, console logs, JavaScript interop, every standard event, touch gestures, notifications, geolocation, the browser's languages, waiting handlers and the window's size and preferences passed")
+    print("counter, forms, patches, SVG, SVG integration points, nested dispatch, hydration, text boundaries, early edits, custom elements, scripts, replaced snippets, console logs, JavaScript interop, every standard event, touch gestures, notifications, geolocation, the browser's languages, the window's size and preferences, timers and waiting handlers passed")
 
 
 if __name__ == "__main__":
