@@ -34,9 +34,10 @@
 //!   recipients, comma-separated;
 //! - A text and an HTML part become `multipart/alternative`; attachments
 //!   add a `multipart/mixed` around them;
-//! - The boundary does not appear in any part's content; it is found
-//!   with a single scan per part, so a hostile attachment cannot make
-//!   the search quadratic.
+//! - The boundary has 16 random bytes, and a message that needs one is
+//!   refused when there are none (`Error::NoRandom`). It does not appear
+//!   in any attachment's data; it is found with a single scan of each, so
+//!   a hostile attachment cannot make the search quadratic.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -124,11 +125,35 @@ pub enum Error {
     /// `Date` or `Message-ID` is not ASCII: both have a fixed syntax
     /// (RFC 5322 sections 3.3 and 3.6.4) where an encoded-word cannot go.
     NonAscii(&'static str),
+    /// The operating system gave no random bytes for the boundary between
+    /// parts. There is no fallback to one that can be predicted.
+    NoRandom,
 }
 
 impl Message {
     /// Writes the message as RFC 5322 bytes, with CRLF line endings.
+    ///
+    /// The boundary between parts has 16 random bytes from the operating
+    /// system (`crypto::random`). A message with several parts is refused
+    /// with [`Error::NoRandom`] when there are none; a message with one
+    /// part has no boundary and needs none.
     pub fn build(&self) -> Result<Vec<u8>, Error> {
+        self.build_from_source(crypto::random::array::<16>)
+    }
+
+    /// [`Message::build`] with the caller's bytes in the boundaries, so
+    /// that a test can compare whole messages (set `message_id` too).
+    /// Bytes that somebody can guess make the boundaries predictable.
+    pub fn build_with_random(&self, random: [u8; 16]) -> Result<Vec<u8>, Error> {
+        self.build_from_source(|| Ok(random))
+    }
+
+    /// `build` with the source as a parameter, so that a test can pass one
+    /// that fails. It is called once, and only for a message with parts.
+    pub(crate) fn build_from_source<F>(&self, random: F) -> Result<Vec<u8>, Error>
+    where
+        F: FnOnce() -> Result<[u8; 16], crypto::random::Error>,
+    {
         // The attachment fields are written into MIME headers inside
         // quoted strings, as extended values or as an unquoted token;
         // check them before anything is written.
@@ -164,16 +189,24 @@ impl Message {
         push_line(&mut out, "MIME-Version", "1.0")?;
 
         // The body: text and/or HTML, plus attachments.
-        let body = self.body()?;
+        let body = self.body(random)?;
         out.push_str(&body);
         Ok(out.into_bytes())
     }
 
     /// The body of the message, with its `Content-Type` header.
-    fn body(&self) -> Result<String, Error> {
+    fn body<F>(&self, random: F) -> Result<String, Error>
+    where
+        F: FnOnce() -> Result<[u8; 16], crypto::random::Error>,
+    {
         if self.text.is_none() && self.html.is_none() {
             return Err(Error::NoBody);
         }
+
+        // One token for the whole message: the two boundaries differ in
+        // their names, so neither is the start of the other.
+        let has_parts = !self.attachments.is_empty() || (self.text.is_some() && self.html.is_some());
+        let token = if has_parts { hex(&random().map_err(|_| Error::NoRandom)?) } else { String::new() };
 
         // The text and HTML parts, each as (content-type, quoted-printable body).
         let mut text_parts: Vec<(&str, String)> = Vec::new();
@@ -186,7 +219,7 @@ impl Message {
 
         // When there are both, they go in a multipart/alternative.
         let alternative: Option<(String, String)> = if text_parts.len() == 2 {
-            let boundary = unique_boundary("=_mail_alt_boundary_=", &text_parts.iter().map(|(_, b)| b.as_bytes()).collect::<Vec<_>>());
+            let boundary = unique_boundary(&format!("=_mail_alt_{token}_="), &text_parts.iter().map(|(_, b)| b.as_bytes()).collect::<Vec<_>>());
             let mut body = String::new();
             let line = format!("Content-Type: multipart/alternative; boundary=\"{boundary}\"\r\n");
             check_line(&line)?;
@@ -208,7 +241,7 @@ impl Message {
         // Attachments go in a multipart/mixed around everything else.
         if !self.attachments.is_empty() {
             let all_content: Vec<&[u8]> = self.attachments.iter().map(|a| a.data.as_slice()).collect();
-            let boundary = unique_boundary("=_mail_mixed_boundary_=", &all_content);
+            let boundary = unique_boundary(&format!("=_mail_mixed_{token}_="), &all_content);
             let mut body = String::new();
             let line = format!("Content-Type: multipart/mixed; boundary=\"{boundary}\"\r\n");
             check_line(&line)?;
@@ -392,34 +425,50 @@ fn default_message_id(domain: &str) -> String {
     format!("<{time:x}.{:x}.{count:x}@{domain}>", std::process::id())
 }
 
+/// `bytes` in lower-case hexadecimal, which a boundary may hold (RFC 2046
+/// section 5.1.1).
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// A MIME boundary that does not appear in any of `contents`: the
-/// `prefix`, plus one more underscore than the longest run of underscores
-/// that directly follows `prefix` in any content (no underscore when
-/// `prefix` appears nowhere). Each content is scanned once, so a hostile
-/// attachment cannot make the search quadratic.
+/// `prefix` alone when it appears nowhere, and otherwise the `prefix`
+/// and the smallest number that directly follows it in no content, as 16
+/// hexadecimal digits. The width is fixed, so a prefix of up to 54
+/// characters stays within the 70 that RFC 2046 section 5.1.1 allows.
+/// Each content is scanned once, so a hostile attachment cannot make the
+/// search quadratic.
 fn unique_boundary(prefix: &str, contents: &[&[u8]]) -> String {
     let needle = prefix.as_bytes();
     let mut found = false;
-    let mut underscores = 0;
+    // The 16 bytes after each occurrence, where there are so many.
+    let mut taken: Vec<&[u8]> = Vec::new();
     for content in contents {
         let mut i = 0;
         while i + needle.len() <= content.len() {
             if content[i..].starts_with(needle) {
                 found = true;
-                let mut j = i + needle.len();
-                while j < content.len() && content[j] == b'_' {
-                    j += 1;
+                let end = i + needle.len();
+                if let Some(after) = content.get(end..end + 16) {
+                    taken.push(after);
                 }
-                underscores = underscores.max(j - i - needle.len());
             }
             i += 1;
         }
     }
-    let mut boundary = prefix.to_string();
-    if found {
-        for _ in 0..=underscores {
-            boundary.push('_');
+    if !found {
+        return prefix.to_string();
+    }
+    // Numbers of one width sort as their digits do, so one walk finds the
+    // first gap.
+    taken.sort_unstable();
+    let mut number = 0u64;
+    let mut suffix = format!("{number:016x}");
+    for after in taken {
+        if after == suffix.as_bytes() {
+            number += 1;
+            suffix = format!("{number:016x}");
         }
     }
-    boundary
+    format!("{prefix}{suffix}")
 }

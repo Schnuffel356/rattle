@@ -104,6 +104,22 @@ def new_enough_bash():
     return bool(version) and (int(version[1]), int(version[2])) >= (4, 4)
 
 
+def newest_base(base, root, event=None):
+    """In a pull request's run, the main that GitHub merged the change with (HEAD's first parent).
+
+    The event still names the main that the pull request last saw. Compared with that one, the
+    change is blamed for every commit that main has got since (MISTAKES.yaml
+    old-base-blamed-the-change-for-main).
+    """
+    if (event if event is not None else os.environ.get("GITHUB_EVENT_NAME")) != "pull_request":
+        return base
+    parents = subprocess.run(["git", "rev-parse", "HEAD^@"], cwd=root, capture_output=True, text=True).stdout.split()
+    if len(parents) != 2:
+        return base
+    older = subprocess.run(["git", "merge-base", "--is-ancestor", base, parents[0]], cwd=root, capture_output=True)
+    return parents[0] if older.returncode == 0 else base
+
+
 def missing(check, upstream):
     """Why the check can't run on this machine, or None."""
     if check.cmd[0] == "actionlint" and not shutil.which("actionlint"):
@@ -205,7 +221,7 @@ def main(argv):
     known = args.base and subprocess.run(["git", "cat-file", "-e", f"{args.base}^{{commit}}"], cwd=ROOT,
                                          capture_output=True).returncode == 0
     checks = [c for c in CHECKS if not args.scripts_only or any(w.startswith(f"{SCRIPTS}/") for w in c.cmd)]
-    failed = run(checks, ROOT, args.base if known else None, args.upstream, args.all)
+    failed = run(checks, ROOT, newest_base(args.base, ROOT) if known else None, args.upstream, args.all)
     print(f"tree_checks: {len(failed)} of {len(checks)} failed: {', '.join(failed)}" if failed
           else f"tree_checks: {len(checks)} checks, none failed")
     return 1 if failed else 0

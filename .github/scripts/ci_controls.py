@@ -3,6 +3,9 @@
 
     python3 -B .github/scripts/ci_controls.py           # run every control
     python3 -B .github/scripts/ci_controls.py --list    # name them
+    python3 -B .github/scripts/ci_controls.py --changed REV
+        # only those of the files that differ from REV, and the rows that REV
+        # doesn't have: what the pre-push hook runs. The repo checks job runs all.
 
 Each control is (file under .github/, exact text, replacement, test module,
 the one test that must fail, or a tuple of the tests that must all fail when
@@ -19,6 +22,7 @@ This is the negative-control harness of the REDTEST-CHECKLIST.yaml check
 """
 
 import pathlib
+import posixpath
 import re
 import shutil
 import subprocess
@@ -587,6 +591,9 @@ CONTROLS = [
     ("scripts/tree_checks.py", 'tree = git("merge-tree", "--write-tree", "--name-only", "--no-messages", base, head, cwd=root).split()[0]',
      'tree = git("rev-parse", head + "^{tree}", cwd=root)', "test_tree_checks.Merged",
      ("test_two_changes_that_are_green_apart_fail_together", "test_a_conflict_is_no_pass")),
+    # An old pull request is compared with the main it last saw (MISTAKES.yaml old-base-blamed-the-change-for-main).
+    ("scripts/tree_checks.py", '    return parents[0] if older.returncode == 0 else base\n', '    return base\n',
+     "test_tree_checks.Merged", "test_a_pull_request_is_compared_with_the_main_it_is_merged_with"),
     # A head that nobody reviewed runs its own scripts in the merge bot.
     ("scripts/tree_checks.py", '        if not reviewed:\n', '        if False:\n',
      "test_tree_checks.Merged", ("test_only_a_reviewed_head_runs_its_own_scripts", "test_only_a_reviewed_head_brings_the_code_its_scripts_load")),
@@ -867,6 +874,57 @@ CONTROLS = [
     # The required check leaves the reviews out.
     ("scripts/trusted_base.py", "max(code, holds(head), proofs(argv[0], head), runs(head))", "max(code, proofs(argv[0], head), runs(head))",
      "test_trusted_base", "test_standing_request_fails_the_required_check"),
+    # The required check judges by main as it was at the last push, and a proof from a newer main never counts.
+    ("workflows/trusted-base.yml", 'echo "base=$base"', 'echo "base=$(jq -r .base.sha "$RUNNER_TEMP/pr.json")"',
+     "test_trusted_base", "test_the_pull_request_is_judged_by_the_base_branch_as_it_is_now"),
+    # A landing goes round land-pr.sh.
+    ("../tools/maintainer/land-queue.py", '"tools/maintainer/land-pr.sh", str(pull["number"])', '"-c", "gh pr merge", str(pull["number"])',
+     "test_land_queue", "test_every_landing_goes_through_land_pr"),
+    # A proof run of one crate stands for all of them, and the rest are never started.
+    ("../tools/maintainer/land-queue.py", "if None in ends:", "if not any(end is not None for end in ends):",
+     "test_land_queue", "test_a_run_of_only_some_of_the_crates_does_not_stand_for_the_rest"),
+    # A branch left by an earlier pass stops the proof run for good.
+    ("../tools/maintainer/land-queue.py", '"already exists" in str(error)', "False",
+     "test_land_queue", "test_a_branch_that_is_already_there_does_not_stop_its_run"),
+    # A fork's commit is stored as if a branch of this repository held it.
+    ("../tools/maintainer/land-queue.py", "head:refs/pull/{number}/head", "head:refs/remotes/origin/pull/{number}",
+     "test_land_queue", "test_a_forks_commit_is_never_stored_as_a_branch_of_ours"),
+    # One landing that waits for a check keeps every later pull request waiting.
+    ("../tools/maintainer/land-queue.py", "limit=LANDING)", "limit=None)",
+     "test_land_queue", ("test_a_landing_that_waits_too_long_is_left_for_the_next_pass",
+                         "test_a_landing_stopped_after_its_merge_still_publishes_the_site")),
+    # A report without --land starts proof runs, or calls an unproved change ready.
+    ("../tools/maintainer/land-queue.py", "if wanted and not start:", "if False:",
+     "test_land_queue", "test_a_missing_proof_is_named_without_land_and_not_started"),
+    # A pull request that waits for its checks is landed all the same.
+    ("../tools/maintainer/land-queue.py", 'waits_for_a_person(pull) or waits_for_ci(checks(pull["headRefOid"]))', "waits_for_a_person(pull)",
+     "test_land_queue", "test_a_pull_request_that_waits_never_holds_a_ready_one"),
+    # An old red run beside a newer green one is left, and GitHub refuses the merge.
+    ("../tools/maintainer/ci_ok.py", 'if now == "passed" and old:', "if False:",
+     "test_land_pr", "test_an_old_red_run_beside_a_green_one_judges_again"),
+    # A status that anybody set counts as the owner's approval.
+    ("../tools/maintainer/land-queue.py", 'return (status.get("creator") or {}).get("login") == OWNER', "return True",
+     "test_land_queue", "test_the_approval_of_a_commit_that_the_landing_pushed_counts"),
+    # What a killed landing left stops every pass after it.
+    ("../tools/maintainer/land-queue.py", "        self.recover()\n", "",
+     "test_land_queue", "test_a_killed_landing_leaves_nothing_in_the_way_of_the_next"),
+    # A landing that merged and was then stopped never publishes the page.
+    ("../tools/maintainer/land-queue.py", "return self.publish()", "return None",
+     "test_land_queue", "test_a_landing_stopped_after_its_merge_still_publishes_the_site"),
+    # A stopped command leaves what it started running, in a clone that the next landing uses.
+    ("../tools/maintainer/land-queue.py", "os.killpg(going.pid, signal.SIGKILL)", "going.kill()",
+     "test_land_queue", ("test_a_stopped_command_ends_with_all_it_started", "test_no_command_can_hold_the_pass")),
+    # A command without a limit holds the pass.
+    ("../tools/maintainer/land-queue.py", "limit=QUICK", "limit=None", "test_land_queue", "test_no_command_can_hold_the_pass"),
+    # A list of runs that was cut passes for all of them, and a proof starts twice.
+    ("../tools/maintainer/land-queue.py", "if wanted and len(known) >= HISTORY:", "if False:",
+     "test_land_queue", "test_a_cut_history_never_starts_a_second_run"),
+    # A report judges proofs against an old main.
+    ("../tools/maintainer/land-queue.py", "if args.land else clone.base()", "if args.land else None",
+     "test_land_queue", "test_a_report_knows_main_as_it_is_now"),
+    # A check that ended in some other way than failure passes for a green one.
+    ("../tools/maintainer/land-queue.py", 'run["conclusion"] not in red_runs.PASSING', 'run["conclusion"] == "failure"',
+     "test_land_queue", "test_a_check_that_neither_passed_nor_failed_by_name_is_red"),
     # The required check leaves the proof runs out.
     ("scripts/trusted_base.py", "max(code, holds(head), proofs(argv[0], head), runs(head))", "max(code, holds(head), runs(head))",
      "test_trusted_base", "test_a_missing_proof_run_fails_the_required_check"),
@@ -1066,6 +1124,9 @@ CONTROLS = [
         'reasons |= r & {"mode", "binary", "invisible", "opaque", "path", "size"}',
      "test_automerge_gate", ("test_ci_approval_refused_for_a_workflow_edit",
                              "test_ci_approval_refused_for_every_owned_path")),
+    # The push runs only the controls of changed files, and leaves the new rows out.
+    ("scripts/ci_controls.py", "if row not in " "known or target", "if target",
+     "test_ci_controls", "test_a_push_runs_the_controls_of_what_it_changes_and_the_new_rows"),
     # An error in another folder of the same name is taken for the planted file, and dropped.
     ("scripts/model_checks.py",
      "    found = {posixpath.normpath(f) for f in ERROR.findall(said)}\n"
@@ -1143,13 +1204,44 @@ def names(test):
     return "+".join(test) if isinstance(test, tuple) else test
 
 
+def target(rel):
+    """The path in the repository of the file that a control plants its bug in."""
+    return posixpath.normpath(f".github/{rel}")
+
+
+def touched(controls, files, known):
+    """The controls whose planted file or test module is among the changed files, or that are not among the known ones."""
+    return [row for row in controls if row not in known or target(row[0]) in files
+            or f".github/scripts/{row[3].split('.')[0]}.py" in files]
+
+
+def changed(rev, root=ROOT):
+    """The files that differ between the commit and HEAD. A renamed file counts under both of its names."""
+    return set(subprocess.run(["git", "diff", "--no-renames", "--name-only", rev, "HEAD"], cwd=root, check=True,
+                              capture_output=True, text=True).stdout.splitlines())
+
+
+def rows_at(rev):
+    """The controls as the commit has them. None at all if it can't be read, so every control runs."""
+    said = subprocess.run(["git", "show", f"{rev}:.github/scripts/ci_controls.py"], cwd=ROOT, capture_output=True, text=True)
+    if said.returncode:
+        return []
+    old = {"__name__": "ci_controls_before", "__file__": str(ROOT / ".github/scripts/ci_controls.py")}
+    exec(compile(said.stdout, f"{rev}:ci_controls.py", "exec"), old)
+    return old["CONTROLS"]
+
+
 def main(argv):
+    controls = CONTROLS
+    if argv[:1] == ["--changed"]:
+        rev, = argv[1:]
+        controls = touched(CONTROLS, changed(rev), rows_at(rev))
     if "--list" in argv:
         for rel, _, _, module, test in CONTROLS:
             print(f"{rel}: {module}.{names(test)}")
         return 0
     bad = 0
-    for control in CONTROLS:
+    for control in controls:
         rel, _, _, module, test = control
         fails, errors = run(control)
         want = set(test) if isinstance(test, tuple) else {test}
@@ -1160,7 +1252,7 @@ def main(argv):
         why = "no test failed" if not fails and not errors else \
             f"failed {sorted(fails)}, errored {sorted(errors)}"
         print(f"MISSED  {module}.{names(test)} ({rel}): {why}")
-    print(f"ci-controls: {len(CONTROLS) - bad} of {len(CONTROLS)} caught")
+    print(f"ci-controls: {len(controls) - bad} of {len(controls)} caught")
     return 1 if bad else 0
 
 
