@@ -7,6 +7,8 @@ enforcement:
   a-hook-failed-without-a-name:
   - test:.github/scripts/test_pre_push_hook.py::test_a_failed_control_is_named_in_what_the_push_prints
   - test:.github/scripts/test_ci_controls.py::test_a_push_runs_the_controls_of_what_it_changes_and_the_new_rows
+  a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
+  - test:rattle/compiler/backend/tests/pause/src/tests.rt::flat_pauses
   a-proof-not-tried-was-called-failed:
   - test:.github/scripts/test_prove_crates.py::test_a_program_is_proved_by_its_verdict
   - test:.github/scripts/test_prove_crates.py::test_a_proof_that_was_not_tried_is_not_called_failed
@@ -240,6 +242,9 @@ enforcement:
   - test:.github/scripts/test_mistakes.py::test_two_branches_that_each_add_a_lesson_merge_without_a_conflict
   - test:.github/scripts/test_mistakes.py::test_resolve_settles_a_real_conflict
   - test:.github/scripts/test_land_pr.py::test_generated_conflicts_resolve_themselves
+  old-base-blamed-the-change-for-main:
+  - test:.github/scripts/test_tree_checks.py::test_a_pull_request_is_compared_with_the_main_it_is_merged_with
+  - gate:.github/scripts/ci_controls.py
   own-pushes-crowd-out-contributors:
   - gate:.github/scripts/ci_slots.py
   - workflow:.github/workflows/ci-sweep.yml::Start the runs that wait for a slot, in a fair order
@@ -454,6 +459,10 @@ lessons:
     cause: 'The pre-push hook ran every planted bug, 15 minutes and more, on each push that touched one CI file, and threw the output away: a failed push named no control, so the whole run had to be made again to learn which one it was (26 Dec 2026)'
     prevention: A hook runs what the push changes and prints the last lines of what failed; the repo checks job runs all of it
     guards: [.github/scripts/test_pre_push_hook.py, .github/scripts/test_ci_controls.py, its planted bug in ci_controls.py]
+  a-new-field-missed-a-test-that-only-an-on-demand-run-compiles:
+    cause: '#1949 added a field to the options of the passes. One test crate built the struct field by field, and only the on-demand bootstrap run compiles it, so main carried the error from 25 Dec 2026 and every later bootstrap proof failed after hours on it (#1670)'
+    prevention: A test that builds an options struct names only the fields it sets and takes the rest from the usual value (..Options::usual()), so a new field reaches it
+    guards: [rattle/compiler/backend/tests/pause/src/tests.rt]
   a-proof-not-tried-was-called-failed:
     cause: prove_crates.py gave every crate to a theorem_test, which takes only a library, so Bazel stopped at the program compiler/cli/verified before it proved anything, and the report said that its proof had failed (24 Dec 2026)
     prevention: Call a proof failed only when a step of that crate's own proof failed, and everything else that stops the build not tried, with Bazel's reason; prove a program by its verdict
@@ -694,6 +703,10 @@ lessons:
     cause: 'Every fix adds a lesson to MISTAKES.yaml, and every one was added at the end of its map (mistakes.py --add-stubs did the same), so any two open pull requests with a lesson conflicted in the same lines: 14 of 76 open pull requests on 22 Dec 2026, each needing a hand merge by the one session that lands, and a pull request with a conflict gets no CI run'
     prevention: 'A file that many pull requests add to is kept in a fixed order (here: keys in alphabetical order, checked), so two additions land in different places and git merges them; the landing script resolves what still conflicts with mistakes.py --resolve, which keeps both sides and stops only when both changed one lesson'
     guards: [mistakes.py order and written-twice checks in the repo checks job and land-pr.sh, test_mistakes.py OrderTest and MergeTest]
+  old-base-blamed-the-change-for-main:
+    cause: The quick checks compared a pull request with the main its event named, which is the main it last saw, while the tree they read was merged with today's main; so on 26 Dec 2026 a proof of the wasm model was refused for issues that other commits had closed
+    prevention: In a pull request's run, tree_checks.py compares with the first parent of the merge that GitHub made, which is the main the tree really has
+    guards: [.github/scripts/test_tree_checks.py and its planted bug in ci_controls.py in the repo checks job]
   own-pushes-crowd-out-contributors:
     cause: Nothing limited how many runs one account could have waiting, and GitHub starts jobs in no order we choose; on 22 Dec 2026 37 pull request test runs waited for about 7 machines, 16 of them from our own agents' pushes, so a contributor's first job waited a median 28 minutes and up to 67, and the merge bot's own run waited 30 and was pushed out of its place 355 times in a day by the run-finished events of every test run
     prevention: Every pull request test run first asks ci_slots.py (the base branch's copy) for a slot; at most pr_runs run at once, one pusher holds at most author_runs, maintainers and their agents never take the last contributor_runs, and a run that must wait ends in seconds and is restarted by the sweep in fair order, people who are not maintainers first; the sweep cancels what a pusher starts beyond their share, the owner's account included; the merge bot starts only on a passed gate run and holds its place per job
@@ -872,7 +885,7 @@ lessons:
     guards: [.github/scripts/unsafe_owners.py, run by test_unsafe_owners.py in the repo checks job and by the merge bot on the merged tree]
   vague-model-declaration:
     cause: Contributors disclosed AI help as a bare tool name such as Antigravity or Cursor, which runs many models, or a model with no version, so no one could tell which model wrote a change (21 Dec 2026)
-    prevention: Every disclosure names tool, surface, OS, machine model (no memory or other specs) and exact model, such as Claude Code CLI on macOS / Mac Studio M5 Ultra (claude-opus-5-5) (26 Dec 2026), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too
+    prevention: Every disclosure is Harness (exact model), such as Claude Code (claude-opus-5-5) or Antigravity (gemini-4-neon), in the PR's LLM box and in an Assisted-by trailer on each commit, and an AI Co-authored-by needs one too; no OS, device or specs are asked for, as they are private (26 Dec 2026)
     guards: [.github/scripts/model_declaration.py in the trusted-base workflow, .github/scripts/test_model_declaration.py]
   vm-core-dump-in-checkout:
     cause: An x86-64 test crashing under Rosetta in the Colima VM wrote a 1 GB core file into the bind-mounted checkout (antt/kernels/proved/core)
