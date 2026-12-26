@@ -880,6 +880,15 @@ CONTROLS = [
     # A landing goes round land-pr.sh.
     ("../tools/maintainer/land-queue.py", '"tools/maintainer/land-pr.sh", str(pull["number"])', '"-c", "gh pr merge", str(pull["number"])',
      "test_land_queue", "test_every_landing_goes_through_land_pr"),
+    # A proof run of one crate stands for all of them, and the rest are never started.
+    ("../tools/maintainer/land-queue.py", "if None in ends:", "if not any(end is not None for end in ends):",
+     "test_land_queue", "test_a_run_of_only_some_of_the_crates_does_not_stand_for_the_rest"),
+    # A branch left by an earlier pass stops the proof run for good.
+    ("../tools/maintainer/land-queue.py", '"already exists" in str(error)', "False",
+     "test_land_queue", "test_a_branch_that_is_already_there_does_not_stop_its_run"),
+    # A fork's commit is stored as if a branch of this repository held it.
+    ("../tools/maintainer/land-queue.py", "head:refs/pull/{number}/head", "head:refs/remotes/origin/pull/{number}",
+     "test_land_queue", "test_a_forks_commit_is_never_stored_as_a_branch_of_ours"),
     # A pull request that waits for its checks is landed all the same.
     ("../tools/maintainer/land-queue.py", 'waits_for_a_person(pull) or waits_for_ci(checks(pull["headRefOid"]))', "waits_for_a_person(pull)",
      "test_land_queue", "test_a_pull_request_that_waits_never_holds_a_ready_one"),

@@ -42,9 +42,13 @@ QUESTION = """query($owner: String!, $name: String!, $after: String) {
       reviewThreads(first: 100) { pageInfo { hasNextPage }
         nodes { isResolved comments(first: 1) { nodes { author { login } } } } } } } } }"""
 START = re.compile(r"gh workflow run prove-crates\.yml -R " + re.escape(REPO)
-                   + r' -f commit=[0-9a-f]{40} -f crates="[\w/ ,.-]+"( --ref prove-[0-9a-f]{9})?')
+                   + r' -f commit=[0-9a-f]{40} -f crates="(?P<crates>[\w/ ,.-]+)"( --ref prove-[0-9a-f]{9})?')
 BRANCH = re.compile(r"gh api repos/" + re.escape(REPO)
                     + r"/git/refs -f ref=refs/heads/prove-[0-9a-f]{9} -f sha=[0-9a-f]{40}")
+
+
+def crates_of(text):
+    return [crate for crate in re.split(r"[ ,]+", text) if crate]
 
 
 def gh(*args):
@@ -145,7 +149,9 @@ class Clone:
     def proofs(self, pull):
         """What the change's proofs still lack, or None. Starts a run that nobody has started for this commit."""
         number, head = pull["number"], pull["headRefOid"]
-        fetched = self.run("git", "fetch", "-q", "origin", f"+refs/pull/{number}/head:refs/remotes/origin/pull/{number}")
+        # Never under refs/remotes/origin: a fork's commit would then look like one on a branch of
+        # this repository, and landing_proofs.py would leave out the branch that its run needs.
+        fetched = self.run("git", "fetch", "-q", "origin", f"+refs/pull/{number}/head:refs/pull/{number}/head")
         if fetched.returncode:
             return "proofs: the commit could not be fetched"
         done = self.run("python3", "-B", ".github/scripts/landing_proofs.py", REPO, "main", "origin/main", head,
@@ -158,13 +164,32 @@ class Clone:
             return f"proofs: {(lines or ['no answer'])[0][:200]}"
         known = json.loads(self.ask("run", "list", "-R", REPO, "--workflow", "prove-crates.yml", "-L", "200",
                                     "--json", "displayTitle,conclusion"))
-        about = [run for run in known if run["displayTitle"].endswith(f" at {head}")]
-        if about:
-            failed = any(run["conclusion"] not in ("", None, "success") for run in about)
-            return "proofs: a proof run failed; read it" if failed else "proofs: a proof run is going"
-        for line in (*(line for line in lines if BRANCH.fullmatch(line)), *starts):
-            self.ask(*shlex.split(line)[1:])
-        return f"proofs: started {len(starts)} proof run(s)"
+        newest = {}  # crate: how its newest proof run at this commit ended; "" while it goes on
+        for run in known:
+            title = run["displayTitle"]
+            if title.startswith("prove ") and title.endswith(f" at {head}"):
+                for crate in crates_of(title[len("prove "):-len(f" at {head}")]):
+                    newest.setdefault(crate, run["conclusion"] or "")
+        wanted, met = [], set()
+        for line in starts:
+            ends = [newest.get(crate) for crate in crates_of(START.fullmatch(line)["crates"])]
+            if None in ends:
+                wanted.append(line)
+            else:
+                met.update("going" if end == "" else "passed" if end == "success" else "failed" for end in ends)
+        for line in (*(line for line in lines if wanted and BRANCH.fullmatch(line)), *wanted):
+            try:
+                self.ask(*shlex.split(line)[1:])
+            except OSError as error:
+                # The branch is there when an earlier pass made it and could not start the run after it.
+                if not (BRANCH.fullmatch(line) and "already exists" in str(error)):
+                    raise
+        if wanted:
+            return f"proofs: started {len(wanted)} proof run(s)"
+        for end, said in (("failed", "a proof run failed; read it"), ("going", "a proof run is going")):
+            if end in met:
+                return f"proofs: {said}"
+        return "proofs: the runs passed and still do not count; read them"
 
     def land(self, pull):
         """One landing, by land-pr.sh alone. None when it merged."""

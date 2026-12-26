@@ -96,20 +96,24 @@ class LandQueue(unittest.TestCase):
         self.assertEqual([it["number"] for it in queue.open_pulls(ask)], [1, 2])
         self.assertEqual(len(asked), 2)
 
-    def proofs(self, runs):
+    def proofs(self, runs, refused=None):
         """What proofs() says when landing_proofs.py misses a proof, and what it asked GitHub to start."""
         started = []
 
         def ask(*args):
             if args[:2] == ("run", "list"):
                 return json.dumps(runs)
+            if refused and args[0] == "api":
+                raise OSError(refused)
             started.append(args)
             return ""
         clone = queue.Clone("/", ask)
+        self.ran = []
         text = (f"::error::This changes what a proves.%0A  gh api repos/{queue.REPO}/git/refs -f "
                 f"ref=refs/heads/prove-{HEAD[:9]} -f sha={'b' * 40}%0A  gh workflow run prove-crates.yml -R {queue.REPO} "
                 f"-f commit={HEAD} -f crates=\"stack/a, stack/b\" --ref prove-{HEAD[:9]}%0A  gh repo delete {queue.REPO}")
-        clone.run = lambda *command, **env: subprocess.CompletedProcess(command, int(command[0] == "python3"), text)
+        clone.run = lambda *command, **env: self.ran.append(command) or subprocess.CompletedProcess(
+            command, int(command[0] == "python3"), text)
         return clone.proofs(pull()), started
 
     def test_a_missing_proof_is_started_once(self):
@@ -122,6 +126,36 @@ class LandQueue(unittest.TestCase):
             said, started = self.proofs([{"displayTitle": title, "conclusion": conclusion}])
             self.assertIn(reason, said)
             self.assertEqual(started, [])
+
+    def test_a_run_of_only_some_of_the_crates_does_not_stand_for_the_rest(self):
+        for conclusion in ("", "success", "failure"):
+            said, started = self.proofs([{"displayTitle": f"prove stack/a at {HEAD}", "conclusion": conclusion}])
+            self.assertIn("started 1", said)
+            self.assertEqual([args[0] for args in started], ["api", "workflow"])
+        # Between them two runs name every crate, and the newest run of a crate counts.
+        said, started = self.proofs([{"displayTitle": f"prove stack/b at {HEAD}", "conclusion": ""},
+                                     {"displayTitle": f"prove stack/a at {HEAD}", "conclusion": "success"},
+                                     {"displayTitle": f"prove stack/a, stack/b at {HEAD}", "conclusion": "failure"}])
+        self.assertIn("going", said)
+        self.assertEqual(started, [])
+        said, started = self.proofs([{"displayTitle": f"prove stack/a, stack/b at {HEAD}", "conclusion": "success"}])
+        self.assertIn("do not count", said)
+        self.assertEqual(started, [])
+
+    def test_a_branch_that_is_already_there_does_not_stop_its_run(self):
+        try:
+            said, started = self.proofs([], "gh: Reference already exists (HTTP 422)")
+        except OSError as error:
+            self.fail(f"the branch stopped the run: {error}")
+        self.assertIn("started 1", said)
+        self.assertEqual([args[0] for args in started], ["workflow"])
+        with self.assertRaises(OSError):
+            self.proofs([], "gh: Bad credentials (HTTP 401)")
+
+    def test_a_forks_commit_is_never_stored_as_a_branch_of_ours(self):
+        self.proofs([])
+        fetch = next(command for command in self.ran if command[:2] == ("git", "fetch"))
+        self.assertEqual(fetch[-1], "+refs/pull/1/head:refs/pull/1/head")
 
     def test_every_landing_goes_through_land_pr(self):
         ran = []
