@@ -3,18 +3,20 @@
 
 -- Sequential vector addition over the model's nonnegative whole-number floats.
 
-from PTXModel.Memory use Memory
+from PTXModel.Memory use Memory, byteIndex, loadCell, loadF32, storeCell, storeF32
 unfoldable from PTXModel.Memory use MemoryComputes
 unfoldable from PTXModel.Interp use InterpComputes
 from PTXModel.Syntax use fadd
 unfoldable from PTXModel.Syntax use SyntaxComputes
-from PTXModel.VectorAdd use runVectorAdd
+from PTXModel.VectorAdd use runThread, runVectorAdd, vectorAddCode
 unfoldable from PTXModel.VectorAdd use VectorAddComputes
-from Prim.Native.Nat use ℕ, ◌*◌, ◌<◌, ◌≤◌
-from native.List use length
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from native.Bool use leb-eq-false_iff, leb-eq-true_iff
+from native.List use get_or, length, set
+from native.Nat use mul-div_cancel, mul-mod_left, suc-add, zero-add
 from std.List use List, Memᴰ, zip_with, [], ◌++◌, ◌∷◌
 from std.Option use some
-from std.Path use refl, ◌≡◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
 
 -- The cell layout is a, b, output, then any trailing padding.
 abbrev pub vector-memory : List ℕ → List ℕ → List ℕ → List ℕ → Memory
@@ -55,3 +57,84 @@ example-reordered : runVectorAdd [ 2, 4, 0, 2, 1 ] 3
     some (vector-result [ 1, 2, 3 ] [ 4, 5, 6 ] [ 77 ])
 unfolding SyntaxComputes MemoryComputes InterpComputes VectorAddComputes zip_with
 example-reordered = refl
+
+-- Relate byte addresses to the cell operations of the contiguous layout.
+cell-address : (i : ℕ) → byteIndex (i * 4) ≡ some i
+unfolding MemoryComputes
+cell-address i = rw (mul-mod_left i 4, mul-div_cancel i {n = 4} omega) refl
+
+load-at-cell : (mem : Memory) (i : ℕ) → loadF32 mem (i * 4) ≡ loadCell i mem
+unfolding MemoryComputes
+load-at-cell mem i = rw (cell-address i) refl
+
+store-at-cell : (mem : Memory) (i v : ℕ) →
+    storeF32 mem (i * 4) v ≡ storeCell i v mem
+unfolding MemoryComputes
+store-at-cell mem i v = rw (cell-address i) refl
+
+load-in : (xs tail : Memory) (i : ℕ) → i < length xs →
+    loadCell i (xs ++ tail) ≡ some (get_or xs i 0)
+unfolding MemoryComputes
+load-in [] tail i h = absurd omega
+load-in (x ∷ xs) tail zero h = refl
+load-in (x ∷ xs) tail (suc i) h = load-in xs tail i omega
+
+load-after : (prefix rest : Memory) (i : ℕ) →
+    loadCell (length prefix + i) (prefix ++ rest) ≡ loadCell i rest
+unfolding MemoryComputes
+load-after [] rest i = rw (zero-add i) refl
+load-after (x ∷ xs) rest i = rw (suc-add (length xs) i) (load-after xs rest i)
+
+store-in : (xs tail : Memory) (i v : ℕ) → i < length xs →
+    storeCell i v (xs ++ tail) ≡ some (set xs i v ++ tail)
+unfolding MemoryComputes
+store-in [] tail i v h = absurd omega
+store-in (x ∷ xs) tail zero v h = refl
+store-in (x ∷ xs) tail (suc i) v h = rw (store-in xs tail i v omega) refl
+
+store-after : (prefix rest next : Memory) (i v : ℕ) →
+    storeCell i v rest ≡ some next →
+    storeCell (length prefix + i) v (prefix ++ rest) ≡ some (prefix ++ next)
+unfolding MemoryComputes
+store-after [] rest next i v h = rw (zero-add i) h
+store-after (x ∷ xs) rest next i v h =
+    rw (suc-add (length xs) i, store-after xs rest next i v h) refl
+
+thread-past-end : (n i : ℕ) (mem : Memory) → n ≤ i →
+    runThread vectorAddCode n i mem 12 ≡ some mem
+unfolding VectorAddComputes InterpComputes SyntaxComputes
+thread-past-end n i mem h = rw ((leb-eq-true_iff n i).1 h) refl
+
+thread-body : (n i : ℕ) (mem next : Memory) (x y : ℕ) → i < n →
+    loadF32 mem (i * 4) ≡ some x →
+    loadF32 mem (n * 4 + i * 4) ≡ some y →
+    storeF32 mem (n * 8 + i * 4) (fadd x y) ≡ some next →
+    runThread vectorAddCode n i mem 12 ≡ some next
+unfolding VectorAddComputes InterpComputes SyntaxComputes
+thread-body n i mem next x y h left right write =
+    rw (zero-add (i * 4), (leb-eq-false_iff n i).1 h, left, right, write) refl
+
+abbrev sum-at : (a b : List ℕ) (i : ℕ) → ℕ
+sum-at a b i = fadd (get_or a i 0) (get_or b i 0)
+
+thread-in-range : (a b out padding : Memory) (i : ℕ) →
+    length b ≡ length a → length out ≡ length a → i < length a →
+    runThread vectorAddCode (length a) i (vector-memory a b out padding) 12 ≡
+      some (vector-memory a b (set out i (sum-at a b i)) padding)
+thread-in-range a b out padding i b-size out-size h =
+    let n = length a in
+    let mem = vector-memory a b out padding in
+    let rest = out ++ padding in
+    let v = sum-at a b i in
+    let next = set out i v ++ padding in
+    let right-address : n * 4 + i * 4 ≡ (n + i) * 4 = omega in
+    let out-address : n * 8 + i * 4 ≡ (n + (length b + i)) * 4 = omega b-size in
+    thread-body n i mem (vector-memory a b (set out i v) padding)
+      (get_or a i 0) (get_or b i 0) h
+      (load-at-cell mem i ∙ load-in a (b ++ rest) i h)
+      (ap (loadF32 mem) right-address ∙ load-at-cell mem (n + i) ∙
+        load-after a (b ++ rest) i ∙ load-in b rest i (omega b-size))
+      (ap (λ address. storeF32 mem address v) out-address ∙
+        store-at-cell mem (n + (length b + i)) v ∙
+        store-after a (b ++ rest) (b ++ next) (length b + i) v
+          (store-after b rest next i v (store-in out padding i v (omega out-size))))
