@@ -158,6 +158,8 @@ def decodeFloat (x : Nat) : Option Instr :=
   else if let some make := twoFloats.lookup (x &&& 0xFFBFFC00) then some (make double rd rn)
   else if let some make := conversions.lookup (x &&& 0x7FBFFC00) then some (make wide double rd rn)
   else if x &&& 0xFFA08000 == 0x1F000000 then some (.fmadd double rd rn rm (register x 10))
+  else if x &&& 0xFFA08000 == 0x1F008000 then some (.fmsub double rd rn rm (register x 10))
+  else if x &&& 0xFFA08000 == 0x1F200000 then some (.fnmadd double rd rn rm (register x 10))
   else if x &&& 0xFFA0FC1F == 0x1E202000 then some (.fcmp double rn rm)
   else none
 

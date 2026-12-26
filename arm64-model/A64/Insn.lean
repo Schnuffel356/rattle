@@ -230,6 +230,10 @@ inductive Instr
   | fminnm (double : Bool) (rd rn rm : Fin 32)
   /-- `FMADD Fd, Fn, Fm, Fa`: `Fa + Fn * Fm`, rounded once. -/
   | fmadd (double : Bool) (rd rn rm ra : Fin 32)
+  /-- `FMSUB Fd, Fn, Fm, Fa`: `Fa - Fn * Fm`, rounded once. -/
+  | fmsub (double : Bool) (rd rn rm ra : Fin 32)
+  /-- `FNMADD Fd, Fn, Fm, Fa`: `-Fa - Fn * Fm`, rounded once. -/
+  | fnmadd (double : Bool) (rd rn rm ra : Fin 32)
   /-- `FABS Fd, Fn`: the sign cleared, also that of a NaN. -/
   | fabs (double : Bool) (rd rn : Fin 32)
   /-- `FNEG Fd, Fn`: the sign flipped, also that of a NaN. -/

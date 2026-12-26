@@ -461,6 +461,8 @@ FORMS = {
     "fmaxnm": float_three(0x1E206800),
     "fminnm": float_three(0x1E207800),
     "fmadd": float_multiply_add(0x1F000000),
+    "fmsub": float_multiply_add(0x1F008000),
+    "fnmadd": float_multiply_add(0x1F200000),
     "fabs": float_two(0x1E20C000),
     "fneg": float_two(0x1E214000),
     "fsqrt": float_two(0x1E21C000),

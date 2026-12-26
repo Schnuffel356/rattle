@@ -64,4 +64,13 @@ theorem bCondRoundTrip0 : decode (encode (.bCond 0 0)) = some (.bCond 0 0) := by
 theorem cbzRoundTrip : decode (encode (.cbz 31 0x40000)) = some (.cbz 31 0x40000) := by decide
 theorem cbnzRoundTrip : decode (encode (.cbnz 30 0x3FFFF)) = some (.cbnz 30 0x3FFFF) := by decide
 
+theorem fmsubDoubleRoundTrip : decode (encode (.fmsub true 1 2 3 31)) =
+    some (.fmsub true 1 2 3 31) := by decide
+theorem fmsubSingleRoundTrip : decode (encode (.fmsub false 31 30 29 4)) =
+    some (.fmsub false 31 30 29 4) := by decide
+theorem fnmaddDoubleRoundTrip : decode (encode (.fnmadd true 1 2 3 31)) =
+    some (.fnmadd true 1 2 3 31) := by decide
+theorem fnmaddSingleRoundTrip : decode (encode (.fnmadd false 31 30 29 4)) =
+    some (.fnmadd false 31 30 29 4) := by decide
+
 end A64Test
