@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{App, Cancel, Error};
-use auth::oauth::{self, AuthorizationCode, State};
+use auth::oauth::{self, PublicRedirect, State};
 use http::request::{self, Framing, Parsed};
 use http::response::Response;
 use std::io::{self, Read, Write};
@@ -11,6 +11,12 @@ use std::time::{Duration, Instant};
 
 const POLL: Duration = Duration::from_millis(10);
 const CONNECTIONS: usize = 8;
+const CONNECTION_TIME: Duration = Duration::from_secs(1);
+
+pub(super) fn connection_time() -> Duration {
+    // The socket tests deliberately give a descheduled browser room to write.
+    if cfg!(test) { Duration::from_secs(20) } else { CONNECTION_TIME }
+}
 
 pub(super) fn open(ipv4: Option<SocketAddr>) -> Result<TcpListener, Error> {
     let bound = match ipv4 {
@@ -40,8 +46,12 @@ enum ReadHead {
 }
 
 impl Connection {
-    fn read_head(&mut self) -> ReadHead {
-        if Instant::now() >= self.expires {
+    fn new(socket: TcpStream, now: Instant, time: Duration, deadline: Instant) -> Connection {
+        Connection { socket, head: Vec::new(), expires: (now + time).min(deadline) }
+    }
+
+    fn read_head(&mut self, now: Instant) -> ReadHead {
+        if now >= self.expires {
             return ReadHead::Closed;
         }
         let mut bytes = [0; 2048];
@@ -75,7 +85,7 @@ pub(super) fn wait(
     deadline: Instant,
     connection_time: Duration,
     browser: &mut impl FnMut() -> Result<(), Error>,
-) -> Result<Option<AuthorizationCode>, Error> {
+) -> Result<PublicRedirect, Error> {
     let mut connections: Vec<Connection> = Vec::new();
     loop {
         cancel.check()?;
@@ -89,7 +99,7 @@ pub(super) fn wait(
             match listener.accept() {
                 Ok((socket, _)) => {
                     if socket.set_nonblocking(true).is_ok() {
-                        connections.push(Connection { socket, head: Vec::new(), expires: (Instant::now() + connection_time).min(deadline) });
+                        connections.push(Connection::new(socket, Instant::now(), connection_time, deadline));
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -100,7 +110,7 @@ pub(super) fn wait(
 
         let mut at = 0;
         while at < connections.len() {
-            let head = connections[at].read_head();
+            let head = connections[at].read_head(Instant::now());
             let status = match head {
                 ReadHead::Waiting => {
                     at += 1;
@@ -130,7 +140,7 @@ pub(super) fn wait(
     }
 }
 
-fn check(request: &request::Request, host: &str, app: &App, state: &State) -> Result<Option<AuthorizationCode>, u16> {
+fn check(request: &request::Request, host: &str, app: &App, state: &State) -> Result<PublicRedirect, u16> {
     let mut hosts = request.headers.iter().filter(|(name, _)| name.eq_ignore_ascii_case("Host"));
     if !hosts.next().is_some_and(|(_, found)| found == host) || hosts.next().is_some() {
         return Err(400);
@@ -178,4 +188,18 @@ fn escape(text: &str) -> String {
         }
     }
     escaped
+}
+
+#[cfg(test)]
+#[test]
+fn a_silent_connection_expires_at_one_second() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let peer = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (socket, _) = listener.accept().unwrap();
+    socket.set_nonblocking(true).unwrap();
+    let start = Instant::now();
+    let mut connection = Connection::new(socket, start, CONNECTION_TIME, start + Duration::from_secs(300));
+    assert!(matches!(connection.read_head(start + Duration::from_millis(999)), ReadHead::Waiting));
+    assert!(matches!(connection.read_head(start + Duration::from_secs(1)), ReadHead::Closed));
+    drop(peer);
 }

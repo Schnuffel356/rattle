@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use auth::id_token::{self, Expected};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-use auth::oauth::{self, AuthorizationRequest, Nonce, State, Verifier};
+use auth::oauth::{self, AuthorizationRequest, Nonce, PublicRedirect, State, Verifier};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use client::{Options, url::Url};
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -90,7 +90,10 @@ pub enum Error {
     Browser,
     Cancelled,
     TimedOut,
+    /// The authorization response was access_denied.
     Denied,
+    /// The authorization response was another provider error.
+    Provider,
     Random,
     Clock,
     Request(auth::oauth::Refused),
@@ -109,12 +112,37 @@ pub fn sign_in(app: &App, roots: Arc<Roots>, cancel: &Cancel) -> Result<SignedIn
     run(app, roots, cancel, Limits::default(), |address: &str| {
         let mut browser = browser::Browser::start(address)?;
         Ok(move || browser.poll())
-    }, || SystemTime::now().duration_since(UNIX_EPOCH).map(|time: Duration| time.as_secs()).map_err(|_| Error::Clock))
+    }, unix_time)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn sign_in(_app: &App, _roots: Arc<Roots>, _cancel: &Cancel) -> Result<SignedIn, Error> {
     Err(Error::Unsupported)
+}
+
+/// Runs one attempt with the app's opener. Call on a worker. The opener gets
+/// the checked HTTPS URL and should return promptly after opening it in the
+/// system browser or showing a link to the person. Return false if it failed.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub fn sign_in_with(
+    app: &App,
+    roots: Arc<Roots>,
+    cancel: &Cancel,
+    open: impl FnOnce(&str) -> bool,
+) -> Result<SignedIn, Error> {
+    run(app, roots, cancel, Limits::default(), |address: &str| {
+        if open(address) { Ok(|| Ok(())) } else { Err(Error::Browser) }
+    }, unix_time)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+pub fn sign_in_with(_app: &App, _roots: Arc<Roots>, _cancel: &Cancel, _open: impl FnOnce(&str) -> bool) -> Result<SignedIn, Error> {
+    Err(Error::Unsupported)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn unix_time() -> Result<u64, Error> {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|time: Duration| time.as_secs()).map_err(|_| Error::Clock)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -127,7 +155,7 @@ pub(crate) struct Limits {
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { lifetime: Duration::from_secs(300), connection_time: Duration::from_secs(1), ipv4: None }
+        Limits { lifetime: Duration::from_secs(300), connection_time: loopback::connection_time(), ipv4: None }
     }
 }
 
@@ -158,11 +186,20 @@ pub(crate) fn run<B: FnMut() -> Result<(), Error>>(
     if Instant::now() >= deadline {
         return Err(Error::TimedOut);
     }
-    let mut browser = open(&address)?;
+    let opening = open(&address);
+    cancel.check()?;
+    if Instant::now() >= deadline {
+        return Err(Error::TimedOut);
+    }
+    let mut browser = opening?;
     let returned = loopback::wait(listener, &host, app, &state, cancel, deadline, limits.connection_time, &mut browser);
     drop(browser);
     cancel.check()?;
-    let code = returned?.ok_or(Error::Denied)?;
+    let code = match returned? {
+        PublicRedirect::Code(code) => code,
+        PublicRedirect::Denied => return Err(Error::Denied),
+        PublicRedirect::Provider => return Err(Error::Provider),
+    };
 
     let options = Options { timeout: crate::TIMEOUT, max_body: auth::discovery::MAX_DOCUMENT, tls: Some(roots), ..Options::default() };
     let tokens = exchange(app, &redirect_uri, code.as_str(), &verifier, &options);

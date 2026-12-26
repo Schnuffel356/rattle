@@ -9,7 +9,7 @@ use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const PATH: &str = "/oauth/back/test";
 const WAIT: Duration = Duration::from_secs(20);
@@ -93,8 +93,17 @@ fn callback_parts(back: &str) -> (&str, &str, &str) {
 #[test]
 fn a_desktop_app_signs_in() {
     let provider = provider();
-    let attempt = start(app(&provider, true), Limits::default(), Ok(()));
-    let address = attempt.opened.recv_timeout(WAIT).unwrap();
+    let issued_at = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    provider.set(|behaviour| behaviour.issued_at = issued_at);
+    let app = app(&provider, true);
+    let (send_url, opened) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        desktop::sign_in_with(&app, certificates::roots(1), &Cancel::new(), move |address: &str| {
+            assert!(address.starts_with("https://"));
+            send_url.send(address.to_string()).is_ok()
+        })
+    });
+    let address = opened.recv_timeout(WAIT).unwrap();
     let back = agree(&address);
     let (uri, query, _) = callback_parts(&back);
     let page = send(&back).unwrap();
@@ -107,7 +116,7 @@ fn a_desktop_app_signs_in() {
     assert!(!html.contains(&field(query, "code").unwrap()));
     assert!(!html.contains(&field(query, "state").unwrap()));
 
-    let person = attempt.worker.join().unwrap().unwrap();
+    let person = worker.join().unwrap().unwrap();
     assert_eq!(person.id.subject(), "24400320");
     assert_eq!(person.tokens.refresh_token.as_deref(), Some("refresh & 1"));
     let shown = format!("{person:?}");
@@ -174,24 +183,28 @@ fn an_issuer_is_compared_even_when_it_was_not_advertised() {
 }
 
 #[test]
-fn a_matching_denial_stops_without_an_exchange_or_provider_text() {
+fn a_denial_and_provider_errors_stay_distinct_without_an_exchange() {
     let provider = provider();
-    let attempt = start(app(&provider, true), Limits::default(), Ok(()));
-    let back = agree(&attempt.opened.recv_timeout(WAIT).unwrap());
-    let (uri, query, _) = callback_parts(&back);
-    let answer = send(&format!("{uri}?error=private-value&error_description=private-text&{}", query.split_once('&').unwrap().1)).unwrap();
-    assert_eq!(answer.status, 200);
-    assert!(!std::str::from_utf8(&answer.body).unwrap().contains("private"));
-    assert_eq!(attempt.worker.join().unwrap().unwrap_err(), Error::Denied);
-    assert_eq!(provider.token_requests(), 0);
-    assert!(socket(uri).is_err());
+    for (error, expected) in [
+        ("access_denied", Error::Denied), ("invalid_scope", Error::Provider), ("temporarily_unavailable", Error::Provider),
+    ] {
+        let attempt = start(app(&provider, true), Limits::default(), Ok(()));
+        let back = agree(&attempt.opened.recv_timeout(WAIT).unwrap());
+        let (uri, query, _) = callback_parts(&back);
+        let answer = send(&format!("{uri}?error={error}&error_description=private-text&{}", query.split_once('&').unwrap().1)).unwrap();
+        assert_eq!(answer.status, 200);
+        let text = std::str::from_utf8(&answer.body).unwrap();
+        assert!(!text.contains(error) && !text.contains("private-text"));
+        assert_eq!(attempt.worker.join().unwrap().unwrap_err(), expected);
+        assert_eq!(provider.token_requests(), 0);
+        assert!(socket(uri).is_err());
+    }
 }
 
 #[test]
 fn a_silent_and_an_oversized_request_do_not_stop_a_real_callback() {
     let provider = provider();
-    let limits = Limits { connection_time: WAIT, ..Limits::default() };
-    let attempt = start(app(&provider, true), limits, Ok(()));
+    let attempt = start(app(&provider, true), Limits::default(), Ok(()));
     let back = agree(&attempt.opened.recv_timeout(WAIT).unwrap());
     let (uri, _, host) = callback_parts(&back);
     let mut silent = socket(uri).unwrap();
@@ -317,6 +330,33 @@ fn cancelling_during_exchange_discards_the_result() {
 }
 
 #[test]
+fn a_cancelled_callback_does_not_start_an_exchange() {
+    struct CancelOnDrop(Cancel);
+
+    impl Drop for CancelOnDrop {
+        fn drop(&mut self) {
+            self.0.cancel();
+        }
+    }
+
+    let provider = provider();
+    let app = app(&provider, true);
+    let cancel = Cancel::new();
+    let at_close = CancelOnDrop(cancel.clone());
+    let (send_url, opened) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        desktop::run(&app, certificates::roots(1), &cancel, Limits::default(), move |address: &str| {
+            send_url.send(address.to_string()).unwrap();
+            Ok(move || { let _ = &at_close; Ok(()) })
+        }, || Ok(NOW))
+    });
+    let back = agree(&opened.recv_timeout(WAIT).unwrap());
+    assert_eq!(send(&back).unwrap().status, 200);
+    assert_eq!(worker.join().unwrap().unwrap_err(), Error::Cancelled);
+    assert_eq!(provider.token_requests(), 0);
+}
+
+#[test]
 fn a_token_error_gives_no_provider_text() {
     let provider = provider();
     provider.set(|behaviour| behaviour.token = Some((400, r#"{"error":"private-code","error_description":"private-verifier"}"#)));
@@ -363,7 +403,7 @@ fn the_provider_rejects_a_bad_verifier_and_the_app_rejects_bad_id_tokens() {
     let provider = provider();
     for fault in ["verifier", "signature", "nonce"] {
         provider.set(|behaviour| {
-            behaviour.signs = (if fault == "signature" { 8 } else { 7 }, "k1");
+            behaviour.signs = if fault == "signature" { (8, "") } else { (7, "k1") };
             behaviour.claims = if fault == "nonce" { (r#""nonce":""#, r#""nonce":"wrong"#) } else { ("", "") };
         });
         let attempt = start(app(&provider, true), Limits::default(), Ok(()));

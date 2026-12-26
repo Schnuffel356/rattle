@@ -426,15 +426,24 @@ impl std::fmt::Debug for AuthorizationCode {
     }
 }
 
+/// A public client's checked answer, with provider error text discarded.
+#[derive(Debug)]
+pub enum PublicRedirect {
+    Code(AuthorizationCode),
+    /// The provider returned access_denied.
+    Denied,
+    /// The provider returned a different OAuth error.
+    Provider,
+}
+
 /// Checks a public client's query response. An advertised issuer is required
-/// and an issuer that is present must always match. `None` means a valid
-/// denial, without carrying the provider's error text.
+/// and an issuer that is present must always match.
 pub fn check_public_redirect(
     query: &str,
     expected_state: &State,
     issuer: &str,
     require_issuer: bool,
-) -> Result<Option<AuthorizationCode>, RedirectRefused> {
+) -> Result<PublicRedirect, RedirectRefused> {
     let pairs = parse_query(query).map_err(|_| RedirectRefused::Query)?;
     check_state(&pairs, expected_state)?;
     match value(&pairs, "iss") {
@@ -443,8 +452,9 @@ pub fn check_public_redirect(
         _ => return Err(RedirectRefused::Issuer),
     }
     match (value(&pairs, "code"), value(&pairs, "error")) {
-        (Some(code), None) if !code.is_empty() => Ok(Some(AuthorizationCode(code.to_string()))),
-        (None, Some(error)) if !error.is_empty() => Ok(None),
+        (Some(code), None) if !code.is_empty() => Ok(PublicRedirect::Code(AuthorizationCode(code.to_string()))),
+        (None, Some("access_denied")) => Ok(PublicRedirect::Denied),
+        (None, Some(error)) if !error.is_empty() => Ok(PublicRedirect::Provider),
         (None, None) => Err(RedirectRefused::Missing),
         _ => Err(RedirectRefused::Query),
     }

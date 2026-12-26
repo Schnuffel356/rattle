@@ -51,6 +51,7 @@ struct Behaviour {
     scope: &'static str,
     /// A part of the claims, and what stands there instead, with `{at}` in both.
     claims: (&'static str, &'static str),
+    issued_at: u64,
     /// What each endpoint answers in place of its own answer; `{at}` works in the document.
     documents: Option<(u16, String)>,
     keys: Option<(u16, &'static str)>,
@@ -191,13 +192,13 @@ impl Inside {
         }
         let claims = format!(
             r#"{{"iss":"{}","sub":"24400320","aud":"{CLIENT}","nonce":"{}","exp":{},"iat":{}}}"#,
-            self.issuer, one.nonce, NOW + 3600, NOW
+            self.issuer, one.nonce, behaviour.issued_at + 3600, behaviour.issued_at
         );
         let (old, new) = behaviour.claims;
         let (old, new) = (old.replace("{at}", &self.issuer), new.replace("{at}", &self.issuer));
         assert!(claims.contains(&old), "{old}");
         let (n, kid) = behaviour.signs;
-        let header = format!(r#"{{"alg":"ES256","kid":"{kid}"}}"#);
+        let header = if kid.is_empty() { r#"{"alg":"ES256"}"#.to_string() } else { format!(r#"{{"alg":"ES256","kid":"{kid}"}}"#) };
         let input = format!("{}.{}", base64url::encode(header.as_bytes()), base64url::encode(claims.replace(&old, &new).as_bytes()));
         let signature = base64url::encode(&certificates::key(n).sign(input.as_bytes()).to_bytes());
         let refresh = self.new_refresh_token();
@@ -272,6 +273,7 @@ impl Provider {
                 token_gate: None,
                 scope: "openid email",
                 claims: ("", ""),
+                issued_at: NOW,
                 documents: None,
                 keys: None,
                 token: None,

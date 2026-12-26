@@ -69,11 +69,25 @@ let task = ui_desktop::task::start("sign-in-done", move || {
 
 Keep the task and cancellation handle in your window state. Call `cancel.cancel()` on Cancel or window close. Handle `data-on-sign-in-done` on the root element and call `task.take()` once. Other apps can call `sign_in` on their own worker. Use `(person.id.issuer(), person.id.subject())` to identify the account. The app owns the tokens and chooses whether to store a refresh token in its platform credential store.
 
-The launcher uses the macOS `/usr/bin/open` or Linux `/usr/bin/gio` directly. A missing executable, handler or failed launch returns `Error::Browser`. Windows returns `Error::Unsupported`. The current Rattle Linux runtime also returns `Unsupported` because its standard library cannot launch a process. The fake opener exercises the rest of the flow with either compiler.
+With rustc on macOS or Linux, `sign_in` launches `/usr/bin/open` or `/usr/bin/gio` directly. A missing executable, handler or failed launch returns `Error::Browser`. These platforms also support `sign_in_with`. A Rattle program on Linux needs `sign_in_with` today because its standard library cannot launch a subprocess. Both entry points return `Error::Unsupported` on Windows.
 
-The app listens on a free port at `127.0.0.1`, falling back to `[::1]`. The first valid code or denial closes the listener. Favicon requests and invalid answers leave it open. Eight connections can be read in parallel, with a 16 KiB request head and an 8 KiB query limit. Extra connections wait in the OS queue while slots are full. Every accepted connection has one second, including one that sends nothing. The browser has five minutes overall. The return page renders the app's words as plain text and the app shows the sign-in result.
+An app using `sign_in_with` can ask its UI to display the checked HTTPS link for the person to open in their system browser. The opener returns promptly with `true` when it has handed off the address. Return `false` to report a launch failure.
 
-Cancellation closes the listener and cleans up the opener process once process startup returns control. The app cannot cancel an HTTPS request already in flight. Each request has the provider client's ten-second timeout, and the attempt checks cancellation when the request returns before doing more work or returning tokens. The desktop code starts no threads of its own. If a system name lookup outlasts the client deadline, `client` lets that lookup finish separately.
+```rust
+let (display, links) = std::sync::mpsc::channel();
+let worker = std::thread::spawn(move || {
+    desktop::sign_in_with(&app, roots, &worker_cancel, move |address: &str| {
+        display.send(address.to_owned()).is_ok()
+    })
+});
+// The app shows the address it takes from links as a system-browser link.
+```
+
+The app listens on a free port at `127.0.0.1`, falling back to `[::1]`. The first valid code or provider error closes the listener. Favicon requests and invalid answers leave it open. Eight connections can be read in parallel, with a 16 KiB request head and an 8 KiB query limit. Extra connections wait in the OS queue while slots are full. Every accepted connection has one second, including one that sends nothing. The browser has five minutes overall. The return page renders the app's words as plain text. The app sees `Error::Denied` for `access_denied` and `Error::Provider` for other authorization errors.
+
+Cancellation closes the listener and cleans up the built-in opener process once startup returns control. A caller's opener also runs synchronously. The attempt checks cancellation and the deadline when it returns. An HTTPS request already in flight keeps the provider client's ten-second timeout. The attempt checks cancellation again when the request returns before doing more work or returning tokens. If a system name lookup outlasts the client deadline, `client` lets that lookup finish separately.
+
+**Desktop discovery.** The app supplies the registration settings. `auth::discovery::read` refuses discovery documents that advertise only the public token authentication method `none`. For those providers, copy the four URLs and issuer response setting from their published metadata.
 
 ## Apple
 

@@ -38,9 +38,16 @@ fn public_redirect_checks_state_then_issuer_then_the_answer() {
     assert_eq!(check(&format!("state={right}&iss={issuer}&code=a&error=denied"), true).unwrap_err(), RedirectRefused::Query);
     assert_eq!(check(&format!("state={right}&error=denied"), true).unwrap_err(), RedirectRefused::Issuer);
     assert_eq!(check(&format!("state={right}&iss={bad}&error=denied"), false).unwrap_err(), RedirectRefused::Issuer);
-    assert!(check(&format!("state={right}&error=denied"), false).unwrap().is_none());
-    assert!(check(&format!("state={right}&iss={issuer}&error=denied"), true).unwrap().is_none());
-    let code = check(&format!("state={right}&iss={issuer}&code=private-code"), true).unwrap().unwrap();
+    assert!(matches!(check(&format!("state={right}&error=access_denied"), false), Ok(PublicRedirect::Denied)));
+    assert!(matches!(check(&format!("state={right}&iss={issuer}&error=access_denied"), true), Ok(PublicRedirect::Denied)));
+    for error in ["invalid_scope", "temporarily_unavailable", "provider-specific"] {
+        let answer = check(&format!("state={right}&iss={issuer}&error={error}&error_description=private"), true).unwrap();
+        assert!(matches!(answer, PublicRedirect::Provider));
+        assert_eq!(format!("{answer:?}"), "Provider");
+    }
+    let PublicRedirect::Code(code) = check(&format!("state={right}&iss={issuer}&code=private-code"), true).unwrap() else {
+        panic!("the valid response has a code");
+    };
     assert_eq!(code.as_str(), "private-code");
     assert!(!format!("{code:?}").contains("private-code"));
 }
