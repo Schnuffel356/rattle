@@ -643,6 +643,14 @@ class AfterTheTargets(unittest.TestCase):
         self.assertEqual(code, 101)
         self.assertNotIn("Doc-tests", out)
 
+    def test_an_invalid_dependency_list_is_refused_before_bazel_runs(self):
+        write(self.root, {"Rattle.json": MANIFEST.replace('"deps": ["std"]', '"test_deps": 5')})
+        cargo_rattle.run_bazel = lambda *args, **more: self.fail("Bazel ran")
+        with _cwd(self.root):
+            code, out, err = run_cargo_rattle("test")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("`test_deps` of the crate `tiny`", err)
+
 
 REAL = os.environ.get("RATTLE_COMPILER")
 

@@ -3688,6 +3688,10 @@ def cmd_test(args):
     if args.doc:
         return run_doc_command(args)
     jobs = [] if args.target else integration_jobs(args)  # refuse before anything runs
+    if not (args.target or args.test or args.no_doc or args.no_run):
+        package = package_root(Path.cwd().resolve())
+        if package is not None:
+            doc_crates(package)  # the doc tests come last, and refuse a broken manifest: do it now
     root = None if args.test else bazel_module_root(Path.cwd().resolve())
     if root is None and jobs:
         run_integration_tests(jobs, args)
