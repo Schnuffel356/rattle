@@ -125,8 +125,14 @@ inductive Instr
   | sbc (rd rn rm : Fin 32)
   /-- `SBCS Xd, Xn, Xm`: as `sbc`; sets NZCV. -/
   | sbcs (rd rn rm : Fin 32)
+  /-- `BIC Xd, Xn, Xm, LSL #amt`. -/
+  | bicReg (rd rn rm : Fin 32) (amt : Nat)
   /-- `ORN Xd, Xn, Xm, LSL #amt`. `MVN Xd, Xm` is this form with `rn = 31` and `amt = 0`. -/
   | ornReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `EON Xd, Xn, Xm, LSL #amt`. -/
+  | eonReg (rd rn rm : Fin 32) (amt : Nat)
+  /-- `BICS Xd, Xn, Xm, LSL #amt`. Sets NZCV as `ANDS` does. -/
+  | bicsReg (rd rn rm : Fin 32) (amt : Nat)
   /-- `LSLV Xd, Xn, Xm`: shifts by the low 6 bits of `Xm`, as the next three. -/
   | lslv (rd rn rm : Fin 32)
   /-- `LSRV Xd, Xn, Xm`. -/

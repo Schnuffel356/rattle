@@ -54,6 +54,10 @@ def addFlags (a b : Word) (cin : Nat) : Flags :=
   { n := r.msb, z := r == 0, c := a.toNat + b.toNat + cin ≥ 2 ^ 64,
     v := a.msb == b.msb && r.msb != a.msb }
 
+/-- NZCV of ANDS and BICS. Both clear C and V. -/
+def logicalFlags (r : Word) : Flags :=
+  { n := r.msb, z := r == 0, c := false, v := false }
+
 /-- Whether a condition code holds of NZCV. Bits [3:1] pick the test and
 bit [0] inverts it, except for 1111 (NV), which holds like 1110 (AL). -/
 def condHolds (f : Flags) (cond : Fin 16) : Bool :=
@@ -220,7 +224,7 @@ def exec (s : State) (i : Instr) : State :=
   | .eorReg rd rn rm amt => writeReg (nextPc s) rd (readReg s rn ^^^ (readReg s rm <<< amt))
   | .andsReg rd rn rm amt =>
     let r := readReg s rn &&& (readReg s rm <<< amt)
-    writeReg { nextPc s with flags := { n := r.msb, z := r == 0, c := false, v := false } } rd r
+    writeReg { nextPc s with flags := logicalFlags r } rd r
   | .bCond cond imm =>
     if condHolds s.flags cond then { s with pc := branchTarget 19 s.pc imm } else nextPc s
   | .cbz rt imm =>
@@ -251,7 +255,7 @@ def exec (s : State) (i : Instr) : State :=
     writeRegSP (nextPc s) rd (readReg s rn ^^^ (bitMask n immr imms).getD 0)
   | .andsImm rd rn n immr imms =>
     let r := readReg s rn &&& (bitMask n immr imms).getD 0
-    writeReg { nextPc s with flags := { n := r.msb, z := r == 0, c := false, v := false } } rd r
+    writeReg { nextPc s with flags := logicalFlags r } rd r
   | .stp rt rt2 rn idx imm =>
     let offset := pairOffset imm
     let addr := dataAddress s rn (if idx.val == 1 then 0 else offset)
@@ -283,7 +287,12 @@ def exec (s : State) (i : Instr) : State :=
     let a := readReg s rn
     let b := ~~~(readReg s rm)
     writeReg { nextPc s with flags := addFlags a b (carry s) } rd (a + b + BitVec.ofNat 64 (carry s))
+  | .bicReg rd rn rm amt => writeReg (nextPc s) rd (readReg s rn &&& ~~~(readReg s rm <<< amt))
   | .ornReg rd rn rm amt => writeReg (nextPc s) rd (readReg s rn ||| ~~~(readReg s rm <<< amt))
+  | .eonReg rd rn rm amt => writeReg (nextPc s) rd (readReg s rn ^^^ ~~~(readReg s rm <<< amt))
+  | .bicsReg rd rn rm amt =>
+    let r := readReg s rn &&& ~~~(readReg s rm <<< amt)
+    writeReg { nextPc s with flags := logicalFlags r } rd r
   | .lslv rd rn rm => writeReg (nextPc s) rd (readReg s rn <<< ((readReg s rm).toNat % 64))
   | .lsrv rd rn rm => writeReg (nextPc s) rd (readReg s rn >>> ((readReg s rm).toNat % 64))
   | .asrv rd rn rm =>
