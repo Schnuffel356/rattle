@@ -305,6 +305,12 @@ impl Request {
     }
 
     fn asked(&self, router: &Router<Handler>) -> Result<Response, BadEvent> {
+        if !self.path.starts_with('/') || !self.path.bytes().all(|b| is_target(b) && b != b'?' && b != b'#') {
+            return Err(BadEvent::Unsafe("uri"));
+        }
+        if !self.query.bytes().all(|b| is_target(b) && b != b'#') {
+            return Err(BadEvent::Unsafe("querystring"));
+        }
         let mark = if self.query.is_empty() { "" } else { "?" };
         let mut request = crate::request::Request::new(&self.method, &format!("{}{mark}{}", self.path, self.query))?;
         for (name, value) in self.headers.iter().filter(|(name, _)| !name.eq_ignore_ascii_case("cookie")) {
@@ -491,7 +497,7 @@ pub fn serve(edge: &Edge, mut input: impl BufRead, mut output: impl Write) -> io
             Ok(answer) => ("answer", answer),
             Err(error) => ("error", Value::String(format!("{error:?}"))),
         };
-        let mut line = json::encode(&Value::Object(vec![("id".into(), Value::Number(id)), (key.into(), value)]));
+        let mut line = json::encode(&Value::Object(vec![("id".into(), Value::Number(id)), (key.into(), value)].into()));
         line.push('\n');
         output.write_all(line.as_bytes())?;
         output.flush()?;
@@ -516,8 +522,8 @@ fn made(response: &Response) -> Result<Value, Error> {
     }
     let mut answer = Value::Object(vec![
         ("status".into(), Value::String(status.to_string())),
-        ("headers".into(), Value::Object(grouped(fields.into_iter()))),
-    ]);
+        ("headers".into(), Value::Object(grouped(fields.into_iter()).into())),
+    ].into());
     // A 204 with a body, even an empty one, is a 502.
     if response.has_body() && !body.is_empty() {
         put_body(&mut answer, &body);
@@ -548,7 +554,7 @@ fn small(answer: Value, when: When) -> Result<Value, Error> {
 fn grouped<'a>(fields: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<(String, Value)> {
     let mut names: Vec<(String, Value)> = Vec::new();
     for (name, value) in fields {
-        let one = Value::Object(vec![("key".into(), Value::String(name.to_owned())), ("value".into(), Value::String(value.to_owned()))]);
+        let one = Value::Object(vec![("key".into(), Value::String(name.to_owned())), ("value".into(), Value::String(value.to_owned()))].into());
         let lower = name.to_ascii_lowercase();
         match names.iter_mut().find(|(n, _)| *n == lower) {
             Some((_, Value::Array(values))) => values.push(one),
@@ -569,7 +575,7 @@ fn put_body(answer: &mut Value, body: &[u8]) {
 
 fn entry<'a>(of: &'a mut Value, name: &str) -> Option<&'a mut Value> {
     match of {
-        Value::Object(entries) => entries.iter_mut().find(|(n, _)| n == name).map(|(_, value)| value),
+        Value::Object(entries) => entries.get_mut(name),
         _ => None,
     }
 }
