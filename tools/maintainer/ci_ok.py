@@ -95,6 +95,7 @@ def main(argv, ask=ask, sleep=time.sleep, clock=time.monotonic, rerun=rerun):
             if now == "passed" and old:
                 after, now = newest(runs, check, after)["id"], "pending"
                 judged.add(old[0]["check_suite"]["id"])
+                again = False  # what comes back from here on has had its second run
                 rerun(old[0])
                 print(f"{check}: an older run on {sha[:9]} is red beside the newer one; started once more")
         except (OSError, ValueError, KeyError, subprocess.TimeoutExpired) as e:
