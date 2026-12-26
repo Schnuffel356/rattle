@@ -899,6 +899,9 @@ CONTROLS = [
     # A pull request that waits for its checks is landed all the same.
     ("../tools/maintainer/land-queue.py", 'waits_for_a_person(pull) or waits_for_ci(checks(pull["headRefOid"]))', "waits_for_a_person(pull)",
      "test_land_queue", "test_a_pull_request_that_waits_never_holds_a_ready_one"),
+    # An old red run beside a newer green one is left, and GitHub refuses the merge.
+    ("../tools/maintainer/ci_ok.py", 'if now == "passed" and old:', "if False:",
+     "test_land_pr", "test_an_old_red_run_beside_a_green_one_judges_again"),
     # A status that anybody set counts as the owner's approval.
     ("../tools/maintainer/land-queue.py", 'return (status.get("creator") or {}).get("login") == OWNER', "return True",
      "test_land_queue", "test_the_approval_of_a_commit_that_the_landing_pushed_counts"),
