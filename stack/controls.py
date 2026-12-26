@@ -4081,6 +4081,10 @@ CONTROLS = [
      "entry.next = entry.cron.next_after(now, &self.zone);", "entry.next = entry.cron.next_after(entry.next.unwrap_or(now), &self.zone);",
      ("a_scheduler_hands_each_due_task_to_the_queue_once",
       "a_scheduler_follows_a_clock_that_is_set_back")),
+    # A clock that is set back is not noticed: every task waits for its time by the old clock.
+    ("jobs", "jobs/src/schedule.rs",
+     "is_some_and(|last| now < last);", "is_some_and(|last| now < last && false);",
+     "a_scheduler_follows_a_clock_that_is_set_back"),
     ("datetime", "datetime/src/lib.rs",
      "fraction.trim_end_matches('0')", "fraction.as_str()",
      "rfc3339_text_is_written_and_read_strictly"),
