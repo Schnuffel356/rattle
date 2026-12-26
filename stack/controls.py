@@ -2991,7 +2991,7 @@ CONTROLS = [
      "if !files.contains(&shell) {", "if files.is_empty() {",
      "write_refuses_and_writes_nothing_when_a_listing_is_wrong"),
     ("ui-pwa", "ui-pwa/src/lib.rs",
-     ".filter((key) => key !== CACHE && (key.startsWith(PREFIX) || (key.startsWith(BASE) && /^[0-9a-f]+$/.test(key.slice(BASE.length)))))",
+     ".filter((key) => key !== CACHE && key.startsWith(PREFIX))",
      ".filter((key) => key !== CACHE || key.startsWith(PREFIX))",
      "the_worker_deletes_only_its_own_older_caches_and_keeps_other_origins_out"),
     # Every rule's value is looked for from the start of the sheet again.

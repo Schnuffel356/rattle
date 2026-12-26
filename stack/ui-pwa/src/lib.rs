@@ -195,7 +195,7 @@ self.addEventListener(\"install\", (event) => {{\n\
 }});\n\
 self.addEventListener(\"activate\", (event) => {{\n\
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys\n\
-    .filter((key) => key !== CACHE && (key.startsWith(PREFIX) || (key.startsWith(BASE) && /^[0-9a-f]+$/.test(key.slice(BASE.length)))))\n\
+    .filter((key) => key !== CACHE && key.startsWith(PREFIX))\n\
     .map((key) => caches.delete(key)))).then(() => self.clients.claim()));\n\
 }});\n\
 self.addEventListener(\"message\", (event) => {{\n\

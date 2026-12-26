@@ -17,6 +17,11 @@ pub struct Scale {
 impl Scale {
     /// A scale that holds all of `numbers`, and zero too if `with_zero`. No
     /// number at all gives 0 to 1, and one number gives it some room.
+    ///
+    /// Callers passing values directly should keep magnitudes within `1e300`
+    /// (as `Chart` does): if `high - low` overflows `f64`, the scale falls
+    /// back to `-1.0..=1.0`, so [`Scale::share`] for those endpoints is
+    /// infinite.
     pub fn of(numbers: impl Iterator<Item = f64>, with_zero: bool) -> Scale {
         let zero = with_zero.then_some(0.0);
         let ends = numbers.filter(|n| n.is_finite()).chain(zero).fold(None, |ends: Option<(f64, f64)>, number| {
