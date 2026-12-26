@@ -100,9 +100,9 @@ library, a lone `main.*` or neither file a program, both is refused). A package 
 when the folder's name is not).
 
 **Apple silicon preview.** If you have a trusted `rattle-aarch64-macos` package, pass its
-folder to `cargo rattle run --compiler /path/to/rattle-aarch64-macos`. On macOS the same
-search below also checks this package name. Keep `rattle`, `libantt_facade.dylib` and `std/`
-together. An incomplete package or a quarantine flag on either native file stops the build.
+folder to `cargo rattle run --compiler /path/to/rattle-aarch64-macos`. You can also set
+`RATTLE_COMPILER` to that folder. Unpacking a preview into `~/Downloads` does not select it.
+Keep `rattle`, `libantt_facade.dylib` and `std/` together. An incomplete package or a quarantine flag on either native file stops the build.
 Verify where the package came from before running it.
 
 The Mac target uses compiled library bodies (`.rtb`) instead of x86 objects. `check` includes

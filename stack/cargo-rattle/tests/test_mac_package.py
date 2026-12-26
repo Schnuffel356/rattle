@@ -131,11 +131,38 @@ class MacPackage(Base):
         self.assertIn("quarantine", err)
         self.assertFalse(self.fake.calls)
 
-    def test_auto_discovery_keeps_the_order_and_deduplicates(self):
-        names = cargo_rattle._with_unpacked([self.work, self.work])
+    def test_nearby_hint_keeps_the_order_and_deduplicates(self):
+        names = cargo_rattle._with_unpacked([self.work, self.work], nearby=True)
         mac = self.work / "rattle-aarch64-macos"
         self.assertEqual(names[:3], [self.work, mac, mac / mac.name])
         self.assertEqual(len(names), len(set(names)))
+
+    def test_named_package_missing_both_identifiers_is_refused(self):
+        folder = self.project()
+        (self.compiler / "libantt_facade.dylib").unlink()
+        self.compiler = self.compiler.rename(self.work / "rattle-aarch64-macos")
+        code, _, err = self.build(folder)
+        self.assertNotEqual(code, 0)
+        self.assertIn("libantt_facade.dylib", err)
+        self.assertFalse(self.fake.calls)
+
+    def test_download_requires_explicit_selection(self):
+        downloads = Path.home() / "Downloads"
+        downloads.mkdir(parents=True, exist_ok=True)
+        self.compiler = self.compiler.rename(downloads / "rattle-aarch64-macos")
+        self.assertNotIn(self.compiler, cargo_rattle._package_folders())
+        self.assertNotIn(self.compiler / self.compiler.name, cargo_rattle._package_folders())
+        folder = self.project()
+        self.assertIsNone(cargo_rattle.locate_compiler(None))
+        self.assertEqual(self.build(folder)[0], 0)
+        command, = self.fake.commands("build")
+        self.assertEqual(command[command.index("--target") + 1], "arm64-macos")
+
+    def test_legacy_package_keeps_its_target(self):
+        (self.compiler / "libantt_facade.dylib").unlink()
+        compiler = cargo_rattle.compiler_or_die(str(self.compiler))
+        self.assertEqual(compiler.target, cargo_rattle.compiler_names()[2])
+        self.assertFalse(compiler.macos)
 
     def test_wrong_target_is_refused_before_launch(self):
         write(self.compiler / "TARGET", "x86_64-linux\n")

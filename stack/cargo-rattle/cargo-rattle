@@ -5894,6 +5894,9 @@ def compiler_names():
     return "rattle", "rattle-x86_64-linux", "x86_64-linux"
 
 
+_MAC_PACKAGE = "rattle-aarch64-macos"
+
+
 def mac_attributes(file):
     try:
         return subprocess.run(["/usr/bin/xattr", str(file)], capture_output=True, check=True,
@@ -5911,7 +5914,9 @@ class Compiler:
         self.target = compiler_names()[2]
         # Keep Linux and Windows package layouts unchanged, including cross-host tooling.
         self.facade = self.exe.with_name("libantt_facade.dylib")
-        if sys.platform == "darwin" and (self.facade.is_file() or self.exe.with_name("TARGET").is_file()):
+        # A partial extraction can be missing both the marker and the library.
+        if sys.platform == "darwin" and (self.exe.parent.name.casefold() == _MAC_PACKAGE
+                                         or self.facade.is_file() or self.exe.with_name("TARGET").is_file()):
             self.target = "arm64-macos"
 
     @property
@@ -5991,11 +5996,12 @@ def _named_compiler(text, where):
     return found
 
 
-def _with_unpacked(bases):
+def _with_unpacked(bases, *, nearby=False):
     """Each base, and the package folder in it, also when the zip was unpacked twice."""
     names = [compiler_names()[1]]
-    if sys.platform == "darwin":
-        names.insert(0, "rattle-aarch64-macos")
+    # A Mac preview found by name can be suggested, never started on that basis.
+    if nearby and sys.platform == "darwin":
+        names.insert(0, _MAC_PACKAGE)
     seen = []
     for base in bases:
         for name in names:
@@ -6018,7 +6024,7 @@ def compiler_nearby():
     """A compiler package in the current folder or three above it, which is named in a message
     and never started."""
     here = Path.cwd().resolve()
-    for folder in _with_unpacked([here] + list(here.parents)[:3]):
+    for folder in _with_unpacked([here] + list(here.parents)[:3], nearby=True):
         found = _compiler_in(folder)
         if found is not None:
             return found
