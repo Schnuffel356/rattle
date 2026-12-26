@@ -36,7 +36,8 @@
 //! - Long message headers are folded, and no line of a built message
 //!   exceeds 998 bytes (RFC 5322);
 //! - Text is quoted-printable, attachments are base64 wrapped at 76
-//!   characters (RFC 2045);
+//!   characters (RFC 2045), and the boundary between parts has random
+//!   bytes;
 //! - `AUTH PLAIN` is refused to a non-loopback peer without TLS unless
 //!   explicitly allowed;
 //! - With TLS, the certificate is checked before a password or a message
